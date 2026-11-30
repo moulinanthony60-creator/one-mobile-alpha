@@ -127,6 +127,11 @@ with sync_playwright() as p:
         if scenario=='sound_button':
             page.get_by_role('button',name='Activer le son TikTok',exact=True).click()
             wait("fixtureReports['"+ids[0]+"']?.muted===false && !fixtureReports['"+ids[0]+"'].paused")
+        if scenario=='no_api':
+            # The passive embed never acknowledges commands. Both forward videos must
+            # already have real, silent media progress before leaving the first slide.
+            wait("slides[0].dataset.active==='1' && slides[2].querySelector('iframe')?.dataset.oneWarm==='1'")
+            assert inspect("fixtureReports['"+ids[2]+"']?.muted") is True
         for i in [1,2]:
             # The no-API fixture only exposes commands in its autoplay reader.
             # Require actual media progress and silence before swiping to it.

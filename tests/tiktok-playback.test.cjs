@@ -860,11 +860,36 @@ test('an inert next preview decodes muted, parks, then resumes the same reader o
 });
 test('a stalled muted upgrade times out once and the next swipe can cold-start normally',()=>{
  const {r,active,next}=unresponsivePreview();r.playing(r.frame(active));
- const upgraded=r.frame(next);r.tick(4000);assert(!upgraded.isConnected);
+ const upgraded=r.frame(next);r.tick(4000);assert(upgraded.isConnected);r.tick(8000);assert(!upgraded.isConnected);
  r.context.v120PrewarmAround(active);const passive=r.frame(next);passive.onload();
  r.playing(r.frame(active));assert.equal(r.frame(next),passive);
  r.context.v17StepSlide(active,1);assert.notEqual(r.frame(next),passive);
  assert.equal(new URL(r.frame(next).src).searchParams.get('autoplay'),'1');r.warming.stop();
+});
+test('two quick swipes reuse the playable second neighbour without waiting for the middle player to answer',()=>{
+ for(const firstPlaying of [false,true]){
+  const r=recoverySetup();r.context.ONETikTokPreload=preload.install(r.context);
+  const [a,b,c]=r.slides;r.context.v17ActivateSlide(a);
+  const passive=r.frame(c);passive.onload();
+  const middle=r.frame(b);
+  if(firstPlaying){
+   r.message(middle,'onPlayerReady');r.message(middle,'onCurrentTime',{currentTime:.1});r.playing(r.frame(a));
+   assert.notEqual(r.frame(c),passive);assert.equal(r.frame(c).dataset.oneWarming,'1');
+  }else assert.equal(r.frame(c),passive);
+  const before=r.frame(c);r.context.v17StepSlide(a,1);const third=r.frame(c);
+  if(firstPlaying)assert.equal(third,before);else assert.notEqual(third,passive);
+  assert.equal(b.dataset.ttTimeAdvanced,'0');assert.equal(new URL(third.src).searchParams.get('autoplay'),'1');
+  r.context.v17StepSlide(b,1);assert.equal(r.frame(c),third);
+  r.message(third,'onPlayerReady');assert(third.messages.some(m=>m.data.type==='play'));
+  assert.equal(third.srcWrites,1);r.context.ONETikTokPreload.stop();
+ }
+});
+test('a responsive neighbour that is still buffering at its deadline parks for the swipe',()=>{
+ const {r,active,next}=unresponsivePreview();r.playing(r.frame(active));const f=r.frame(next);
+ f.onload();r.message(f,'onPlayerReady');r.tick(4000);
+ assert.equal(r.frame(next),f);assert.equal(f.messages.at(-1).data.type,'pause');
+ r.context.v17StepSlide(active,1);assert.equal(r.frame(next),f);assert.equal(f.messages.at(-1).data.type,'play');
+ r.warming.stop();
 });
 test('fast swipes, a hidden tab, and data saver keep speculative playback bounded',()=>{
  for(const mode of ['swipe','hidden','saveData']){
