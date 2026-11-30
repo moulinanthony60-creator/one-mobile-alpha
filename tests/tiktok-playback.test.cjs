@@ -932,9 +932,48 @@ test('an incoming picture moves in silence during a swipe and parks if the gestu
  r.message(next,'onCurrentTime',{currentTime:.25});assert.equal(next.dataset.oneWarming,'1');
  scroll(10);assert.equal(next.messages.at(-1).data.type,'pause');assert.equal(current.dataset.active,'1');
  scroll(50);r.tick(650);assert.equal(next.messages.at(-1).data.type,'pause');
- scroll(70);assert.equal(playCount(),3);assert(!next.messages.some(m=>m.data.type==='unMute'));
- scroll(0);r.context.navigator={connection:{saveData:true}};scroll(50);assert.equal(playCount(),3);
+ scroll(70);assert.equal(playCount(),4);assert(!next.messages.some(m=>m.data.type==='unMute'));
+ scroll(0);r.context.navigator={connection:{saveData:true}};scroll(50);assert.equal(playCount(),4);
  r.warming.stop();
+});
+test('touch direction resumes a parked picture before the first scroll; continued scrolling renews its idle deadline',()=>{
+ const r=preloadSetup(),current=r.slides[2],next=r.frame(r.slides[3]);
+ r.root.getBoundingClientRect=()=>({top:0});current.getBoundingClientRect=()=>({top:-r.root.scrollTop,height:800});
+ r.message(next,'onCurrentTime',{currentTime:.2});
+ const touch=(x,y)=>({touches:[{clientX:x,clientY:y}]});
+ r.root.handlers.touchstart(touch(80,450));r.root.handlers.touchmove(touch(75,449));
+ assert.equal(next.messages.at(-1).data.type,'pause');
+ r.root.handlers.touchmove(touch(80,440));assert.equal(next.messages.at(-1).data.type,'play');
+ for(const top of [20,90,260]){
+  r.tick(450);r.root.scrollTop=top;r.root.handlers.scroll();assert.equal(next.dataset.oneWarming,'1');
+ }
+ r.tick(650);assert.equal(next.messages.at(-1).data.type,'pause');
+ r.warming.stop();
+});
+test('a late-ready neighbour starts during the same gesture, and a cancelled gesture leaves it parked',()=>{
+ for(const cancelled of [true,false]){
+  const r=recoverySetup();r.warming=preload.install(r.context);const [s,next]=r.slides;
+  r.context.v17ActivateSlide(s);const f=r.frame(next);
+  r.root.handlers.touchstart({touches:[{clientX:0,clientY:160}]});
+  r.root.handlers.touchmove({touches:[{clientX:0,clientY:140}]});
+  if(cancelled)r.root.handlers.touchcancel();
+  r.message(f,'onPlayerReady');r.message(f,'onCurrentTime',{currentTime:.12});
+  assert.equal(f.dataset.oneWarming,cancelled?undefined:'1');
+  r.warming.stop();
+ }
+});
+test('a promoted picture reporting playing with a stalled clock gets one retry while real motion, pause and buffering are respected',()=>{
+ for(const state of ['stalled','moving','paused','buffering','away']){
+  const r=preloadSetup(),s=r.slides[3],f=r.frame(s);
+  r.message(f,'onCurrentTime',{currentTime:.1});r.context.v17ActivateSlide(s);
+  r.message(f,'onStateChange',1);const count=()=>f.messages.filter(m=>m.data.type==='play').length,before=count();
+  if(state==='moving')r.playing(f);
+  if(state==='paused')r.message(f,'onStateChange',2);
+  if(state==='buffering')r.message(f,'onStateChange',3);
+  if(state==='away')r.context.v17ActivateSlide(r.slides[4]);
+  r.tick(520);r.tick(520);assert.equal(count(),before+(state==='stalled'?1:0));
+  r.warming.stop();
+ }
 });
 test('a quick swipe can start a ready neighbour even while the foreground video is still loading',()=>{
  const r=preloadSetup(),current=r.slides[2],next=r.frame(r.slides[3]);
