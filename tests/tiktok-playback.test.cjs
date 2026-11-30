@@ -178,6 +178,13 @@ test('a loaded active player starts once without inventing a ready event',()=>{
  assert.equal(f.srcWrites,1);r.tick(3000);assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);
  r.playing(f);assert.equal(s.dataset.ttTimeAdvanced,'1');assert.equal(r.status(s),null);
 });
+test('a silent iframe can accept an audible start before its load event without losing the ready fallback',()=>{
+ const r=setup(3,'0'),s=r.slides[0];r.context.v17BeginTikTokAudio();r.context.v17ActivateSlide(s);
+ const f=r.frame(s);r.tick(2999);assert.equal(f.messages.length,0);
+ r.tick(1);assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);assert.equal(f.dataset.onePlayPending,'1');
+ r.playing(f);r.message(f,'onPlayerReady');f.onload();r.tick(6000);assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);
+ assert.equal(s.dataset.ttTimeAdvanced,'1');assert.equal(r.frame(s),f);
+});
 test('a loaded audible reader receives play early while a delayed API can still acknowledge or retry',()=>{
  for(const playsEarly of [true,false]){
   const r=setup(),s=r.slides[0];r.context.v17BeginTikTokAudio();r.context.v17ActivateSlide(s);
@@ -1067,6 +1074,31 @@ test('a promoted picture reporting playing with a stalled clock gets one retry w
   if(state==='away')r.context.v17ActivateSlide(r.slides[4]);
   r.tick(520);r.tick(520);assert.equal(count(),before+(state==='stalled'?1:0));
   r.warming.stop();
+ }
+});
+test('a cold player at zero retries once, retaining audio and exposing retry if it still stalls',()=>{
+ for(const state of ['playing','buffering','metadata']){
+  const r=recoverySetup('0');r.context.ONETikTokPreload=preload.install(r.context);
+  r.context.v17BeginTikTokAudio();const s=r.slides[0];r.context.v17ActivateSlide(s);
+  const f=r.frame(s);r.message(f,'onPlayerReady');const count=()=>f.messages.filter(m=>m.data.type==='play').length;
+  if(state!=='metadata')r.message(f,'onStateChange',state==='playing'?1:3);
+  const delay=state==='playing'?500:3500;
+  for(let i=0;i<5;i++){r.message(f,'onCurrentTime',{currentTime:0,duration:82});r.tick(delay/5);}
+  assert.equal(count(),2,state);assert(!f.messages.some(m=>m.data.type==='mute'));assert.equal(r.frame(s),f);
+  r.tick(4500);assert(r.button(s,'Réessayer'));r.tick(16000);assert.equal(count(),2);
+  r.context.ONETikTokPreload.stop();
+ }
+});
+test('zero-clock recovery leaves paused, hidden, departed, progressing and failed readers alone',()=>{
+ for(const cause of ['pause','hidden','away','progress','error']){
+  const r=preloadSetup(),s=r.slides[2],f=r.frame(s);r.message(f,'onPlayerReady');r.message(f,'onStateChange',3);
+  if(cause==='pause'){s.dataset.oneUserPaused='1';r.message(f,'onStateChange',2);}
+  if(cause==='hidden')r.document.hidden=true;
+  if(cause==='away')r.context.v17StepSlide(s,1);
+  if(cause==='progress')r.playing(f);
+  if(cause==='error')r.message(f,'onPlayerError',{errorCode:3001});
+  const cmds=f.messages.length;r.tick(3500);r.tick(4500);
+  assert(!f.messages.slice(cmds).some(m=>m.data.type==='play'),cause);r.warming.stop();
  }
 });
 test('interrupting the second warmup for a gesture does not strand the next ready reader',()=>{

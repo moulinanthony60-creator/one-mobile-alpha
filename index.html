@@ -1221,6 +1221,11 @@ function v17StartTikTokMuted(slide){
 function v17WatchTikTokAutoplay(slide,frame){
  // A loaded reader can accept commands before its ready notification arrives.
  const loadedPending=frame.dataset.oneLoaded==='1'&&frame.dataset.oneReady!=='1'&&frame.dataset.onePlayPending==='1';
+ function recoverMuted(){
+  // The reader supplied a duration at zero. Give the stalled-reader retry the current audio choice.
+  if(window.ONETikTokPreload&&frame._oneTTDurationAtZero&&frame._oneTTLastTime===0)return;
+  if(v17StartTikTokMuted(slide)&&frame.dataset.oneReady!=='1')frame.dataset.onePlayPending='1';
+ }
  clearTimeout(frame._oneTTAutoTimer);
  frame._oneTTAutoTimer=setTimeout(()=>{
   if(slide.querySelector('iframe')===frame&&slide.dataset.ttPlaying!=='1'&&slide.dataset.ttState!=='3'){
@@ -1231,11 +1236,11 @@ function v17WatchTikTokAutoplay(slide,frame){
     v17SendTikTok(frame,'unMute',undefined,true);v17SendTikTok(frame,'play',undefined,true);
     // A late ready event takes over. Otherwise keep a single silent recovery for a stalled start.
     frame._oneTTAutoTimer=setTimeout(()=>{
-     if(slide.querySelector('iframe')===frame&&slide.dataset.ttPlaying!=='1'&&slide.dataset.ttState!=='3'&&v17StartTikTokMuted(slide)&&frame.dataset.oneReady!=='1')frame.dataset.onePlayPending='1';
+     if(slide.querySelector('iframe')===frame&&slide.dataset.ttPlaying!=='1'&&slide.dataset.ttState!=='3')recoverMuted();
     },1100);
     return;
    }
-   if(v17StartTikTokMuted(slide)&&awaitingReady)frame.dataset.onePlayPending='1';
+   recoverMuted();
   }
  },loadedPending?100:1200);
 }
@@ -1305,7 +1310,7 @@ function v17ActivateSlide(slide){
   v17ClearTikTokTimers(slide);delete slide.dataset.oneUserPaused;
   slide.querySelector('.oneTikTokStatus')?.remove();
   slide.dataset.ttTimeAdvanced='0';slide.dataset.ttPlaying='0';slide.dataset.ttVisualReady='0';slide.dataset.ttReady='0';delete slide.dataset.ttState;
-  f._oneTTLastTime=null;f.dataset.oneSoundAttempt='0';f.dataset.oneStartupSoundRepair='0';f.dataset.oneAutoplayFallback='0';
+  f._oneTTLastTime=null;f._oneTTDurationAtZero=false;f.dataset.oneSoundAttempt='0';f.dataset.oneStartupSoundRepair='0';f.dataset.oneAutoplayFallback='0';
   // Native input stays available on ready, autoplay refusal, tap or the bounded timeout.
   f.dataset.oneManual='1';f.dataset.onePreload='0';f.dataset.onePlayPending='1';f.removeAttribute('aria-hidden');f.removeAttribute('tabindex');slide.dataset.ttManual='1';delete slide.dataset.ttUnavailable;
   if(wasPreloaded&&v17TikTokHasPicture(f))v17ShowTikTokControls(slide,false);else v17PrepareTikTokPoster(slide,f);
@@ -1357,15 +1362,23 @@ function v121ArmTikTokVisualWatch(slide){
  slide._ttVisualDeadline=performance.now()+15000;
  if(slide._ttVisualTimer!=null)return;
  const frame=slide.querySelector('iframe');
+ let awaitingDocument=frame?.dataset.onePlayPending==='1'&&frame.dataset.oneLoaded!=='1'&&frame.dataset.oneReady!=='1';
  function check(){
   slide._ttVisualTimer=null;
   if(document.hidden||!slide.isConnected||slide.getAttribute('data-active')!=='1'||slide.querySelector('iframe')!==frame||slide.dataset.oneUserPaused==='1')return;
   const remaining=slide._ttVisualDeadline-performance.now();
-  if(remaining>0){slide._ttVisualTimer=setTimeout(check,remaining);return;}
+  if(remaining>0){
+   if(awaitingDocument&&frame.dataset.onePlayPending==='1'&&!frame.dataset.oneLoaded&&!frame.dataset.oneReady&&!frame.dataset.onePreloadError&&!slide.dataset.ttState&&frame._oneTTLastTime==null){
+    // The command listener can exist while another resource still holds up the iframe load event.
+    v17SendTikTok(frame,v17TikTokAutoplayMuted||v17TikTokMutedChoice?'mute':'unMute',undefined,true);
+    v17SendTikTok(frame,'play',undefined,true);
+   }
+   awaitingDocument=false;slide._ttVisualTimer=setTimeout(check,remaining);return;
+  }
   oneTTTrace('lecture sans progression',slide,frame,{time:frame?._oneTTLastTime??null});
   v17TikTokFallback(slide,'slow');
  }
- slide._ttVisualTimer=setTimeout(check,15000);
+ slide._ttVisualTimer=setTimeout(check,awaitingDocument?3000:15000);
 }
 window.addEventListener('message',e=>{
  const d=e.data;if(e.origin!=='https://www.tiktok.com'||!d||d['x-tiktok-player']!==true)return;
@@ -1419,6 +1432,7 @@ window.addEventListener('message',e=>{
   const time=Number(d.value?.currentTime??d.value),last=frame._oneTTLastTime;
   if(Number.isFinite(time)&&time>=0){
    frame._oneTTLastTime=time;
+   if(time===0&&Number.isFinite(d.value?.duration)&&d.value.duration>0)frame._oneTTDurationAtZero=true;
    // Reveal the playing reader at its first nonzero time; health still requires a moving clock.
    if(slide.dataset.ttControlsReady==='0'&&last==null&&time>0&&slide.dataset.ttPlaying==='1'&&slide.dataset.oneUserPaused!=='1'&&!frame.dataset.onePreloadError)v17ShowTikTokFrame(slide,frame);
    if(Number.isFinite(last)&&time>last&&slide.dataset.oneUserPaused!=='1'){
