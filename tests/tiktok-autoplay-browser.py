@@ -58,6 +58,7 @@ addEventListener('message',event=>{
  if(type==='mute')video.muted=true;
  if(type==='unMute')video.muted=false;
  if(type==='pause')video.pause();
+ if(type==='play'&&window.fixtureStallOnce){window.fixtureStallOnce=false;send('onStateChange',1);report();return;}
  if(type==='play'){const start=()=>video.play().catch(error=>{refusals.push(error.name);send('onPlayerError',{errorCode:3002,errorType:'AUTOPLAY_ERROR'});report();});if(buffered){send('onStateChange',3);setTimeout(start,2300);}else start();}
 });
 if(apiEnabled)send('onPlayerReady');
@@ -66,9 +67,9 @@ if(apiEnabled)send('onPlayerReady');
 with sync_playwright() as p:
     browser = p.chromium.launch(args=['--autoplay-policy=document-user-activation-required',
         '--disable-features=PreloadMediaEngagementData,MediaEngagementBypassAutoplayPolicies'])
-    for scenario in ('muted','refused','no_api','entry_sound','sound_button','buffered_sound'):
+    for scenario in ('muted','refused','no_api','entry_sound','sound_button','buffered_sound','stalled_resume'):
         audible=scenario=='refused'
-        missing_ready=scenario in ('no_api','entry_sound','sound_button','buffered_sound')
+        missing_ready=scenario in ('no_api','entry_sound','sound_button','buffered_sound','stalled_resume')
         wants_audio=scenario in ('entry_sound','sound_button','buffered_sound')
         context = browser.new_context(viewport={'width':390,'height':844})
         page = context.new_page()
@@ -81,7 +82,9 @@ with sync_playwright() as p:
             elif url.startswith('https://one.test/ui/'):
                 request.fulfill(status=200,content_type='text/javascript',body=(ROOT/'ui'/url.split('/ui/')[1].split('?')[0]).read_bytes())
             elif url.startswith('https://www.tiktok.com/player/v1/'):
-                request.fulfill(status=200,content_type='text/html',body=embedded.replace('MISSING_READY','true' if missing_ready else 'false').replace('BUFFERED','true' if scenario=='buffered_sound' and '/'+ids[0]+'?' in url else 'false'))
+                stalled=scenario=='stalled_resume' and '/'+ids[1]+'?' in url
+                flag='<script>window.fixtureStallOnce=true</script>' if stalled else ''
+                request.fulfill(status=200,content_type='text/html',body=flag+embedded.replace('MISSING_READY','true' if missing_ready else 'false').replace('BUFFERED','true' if scenario=='buffered_sound' and '/'+ids[0]+'?' in url else 'false'))
             else:
                 request.abort()
         page.route('**/*',route)
@@ -139,7 +142,7 @@ with sync_playwright() as p:
             if missing_ready:
                 assert inspect(f"slides[{i}].querySelector('iframe').dataset.oneReady==='1'") is True
                 assert inspect(f"new URL(slides[{i}].querySelector('iframe').src).searchParams.get('autoplay')")=='1'
-                assert report['commands'].count('play')==1
+                assert report['commands'].count('play')==(2 if scenario=='stalled_resume' and i==1 else 1)
             assert inspect('navigator.userActivation.hasBeenActive') is wants_audio
         if wants_audio:
             page.get_by_role('button',name='Couper le son TikTok',exact=True).click()
