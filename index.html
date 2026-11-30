@@ -986,7 +986,7 @@ function v17StepSlide(slide,direction,automatic=false){
  if(!automatic)v17TikTokAutoSkips=0;
  target.scrollIntoView({behavior:'auto',block:'start'});v17ActivateSlide(target);
 }
-function v17TikTokNativePlayer(slide,reason='manual'){
+function v17TikTokNativePlayer(slide){
  const x=v17ItemById(slide?.dataset.id),media=slide?.querySelector('.vslideMedia');
  if(!x||!media||slide.getAttribute('data-active')!=='1')return;
  v17ClearTikTokTimers(slide);
@@ -998,13 +998,12 @@ function v17TikTokNativePlayer(slide,reason='manual'){
  const frame=v17CreateTikTokFrame();
  frame.src=url.href;frame.title='Lecteur TikTok';frame.allow='autoplay *; encrypted-media; fullscreen; picture-in-picture';frame.allowFullscreen=true;
  frame.dataset.provider='tiktok';frame.dataset.oneManual='1';frame.setAttribute('playsinline','');
- if(reason==='startup')frame.dataset.onePlayPending='1';
  frame.onload=()=>{if(!frame.isConnected)return;frame.dataset.oneLoaded='1';if(frame.dataset.onePlayPending==='1')v17WatchTikTokAutoplay(slide,frame);};
  frame.style.opacity='1';frame.style.pointerEvents='auto';
  slide.dataset.ttManual='1';slide.dataset.ttControlsReady='1';slide.dataset.ttNativeInput='1';slide.dataset.ttPlaying='0';slide.dataset.ttVisualReady='0';delete slide.dataset.oneUserPaused;delete slide.dataset.ttState;
  media.appendChild(frame);const img=media.querySelector('img');if(img)img.style.opacity='0';
  media.classList.remove('playing','loading');
- v17TikTokFallback(slide,reason);
+ v17TikTokFallback(slide,'manual');
 }
 async function v17CopyTikTokDiagnostic(slide){
  const frame=slide?.querySelector('iframe'),url=frame?.src?new URL(frame.src):null;
@@ -1022,20 +1021,20 @@ function v17TikTokFallback(slide,reason='network'){
   slide.dataset.ttUnavailable='1';delete slide.dataset.ttControlsReady;delete slide.dataset.ttNativeInput;
   media.querySelectorAll('iframe').forEach(frame=>{v17SendTikTok(frame,'pause');frame.remove();});
   const img=media.querySelector('img');if(img)img.style.opacity='1';
- }else if(!['slow','startup'].includes(reason)||v17TikTokHasPicture(slide.querySelector('iframe')))v17ShowTikTokControls(slide);
+ }else if(reason!=='slow'||v17TikTokHasPicture(slide.querySelector('iframe')))v17ShowTikTokControls(slide);
  media.classList.remove('loading','playing');
  const play=media.querySelector('.vslidePlay');if(play)play.style.display='none';
  let panel=media.querySelector('.oneTikTokStatus');
  if(!panel){panel=document.createElement('section');panel.className='oneTikTokStatus';panel.setAttribute('aria-label','Lecture TikTok');media.appendChild(panel);}
  panel.replaceChildren();panel.hidden=false;
  const message=document.createElement('p');message.setAttribute('role','status');
- message.textContent=reason==='invalid'?'Cette vidéo est indisponible dans le lecteur TikTok.':reason==='manual'||reason==='autoplay'?'Appuie sur ▶ dans le lecteur TikTok pour lancer la vidéo.':reason==='startup'?'TikTok met plus de temps à démarrer.':reason==='slow'?'TikTok met plus de temps à charger. Tu peux afficher le lecteur ou réessayer.':'La lecture a été interrompue. Tu peux réessayer ou passer à la suivante.';
+ message.textContent=reason==='invalid'?'Cette vidéo est indisponible dans le lecteur TikTok.':reason==='manual'||reason==='autoplay'?'Appuie sur ▶ dans le lecteur TikTok pour lancer la vidéo.':reason==='slow'?'TikTok met plus de temps à charger. Tu peux afficher le lecteur ou réessayer.':'La lecture a été interrompue. Tu peux réessayer ou passer à la suivante.';
  panel.appendChild(message);
  const actions=document.createElement('div');panel.appendChild(actions);
  if(!['invalid','manual','autoplay'].includes(reason)){
   const retry=document.createElement('button');retry.type='button';retry.textContent='Réessayer';retry.onclick=e=>{e.stopPropagation();v17TikTokNativePlayer(slide);};actions.appendChild(retry);
  }
- if((reason==='slow'||reason==='startup')&&slide.dataset.ttNativeInput!=='1'){
+ if(reason==='slow'){
   const show=document.createElement('button');show.type='button';show.textContent='Afficher le lecteur TikTok';
   show.onclick=e=>{e.stopPropagation();panel.remove();v17ShowTikTokControls(slide);};actions.appendChild(show);
  }
@@ -1346,13 +1345,8 @@ function v121RevealTikTokFrame(slide){
 
 function v121ArmTikTokVisualWatch(slide){
  if(!slide)return;
- const starting=slide.dataset.ttTimeAdvanced!=='1';
- const timeout=starting?5000:15000;
- if(slide._ttVisualTimer!=null){
-  if(!starting)slide._ttVisualDeadline=performance.now()+timeout;
-  return;
- }
- slide._ttVisualDeadline=performance.now()+timeout;
+ slide._ttVisualDeadline=performance.now()+15000;
+ if(slide._ttVisualTimer!=null)return;
  const frame=slide.querySelector('iframe');
  function check(){
   slide._ttVisualTimer=null;
@@ -1360,14 +1354,9 @@ function v121ArmTikTokVisualWatch(slide){
   const remaining=slide._ttVisualDeadline-performance.now();
   if(remaining>0){slide._ttVisualTimer=setTimeout(check,remaining);return;}
   oneTTTrace('lecture sans progression',slide,frame,{time:frame?._oneTTLastTime??null});
-  // A promoted preview can finish loading offscreen and never expose its command API.
-  // Retry it once in the foreground. A fresh active iframe has no preview marker.
-  if(slide.dataset.ttTimeAdvanced!=='1'&&frame?.dataset.oneMutedPreview==='1'&&frame.dataset.oneLoaded==='1'&&frame.dataset.oneReady!=='1'&&!frame.dataset.onePreloadError&&frame._oneTTLastTime==null&&!slide.dataset.ttState&&slide.dataset.ttNativeInput!=='1'){
-   v17TikTokNativePlayer(slide,'startup');return;
-  }
-  v17TikTokFallback(slide,slide.dataset.ttTimeAdvanced==='1'?'slow':'startup');
+  v17TikTokFallback(slide,'slow');
  }
- slide._ttVisualTimer=setTimeout(check,timeout);
+ slide._ttVisualTimer=setTimeout(check,15000);
 }
 window.addEventListener('message',e=>{
  const d=e.data;if(e.origin!=='https://www.tiktok.com'||!d||d['x-tiktok-player']!==true)return;
@@ -1468,7 +1457,7 @@ function renderVerticalFeed(){
  if(verticalFeedMode==='twitch-clips'&&twitchClipLanguage!=='all')source=source.filter(x=>String(x.language||'').toLowerCase()===twitchClipLanguage);
  let arr=(['all','tiktok'].includes(verticalFeedMode)?oneMixCreators(source,verticalFeedMode):source.filter(x=>!state.disliked.has(String(x.id))).sort((a,b)=>personalScore(b)-personalScore(a)));if(verticalFeedMode==='tiktok'&&window.__oneCreationTikTokTargetId){const ti=arr.findIndex(x=>String(x.id)===String(window.__oneCreationTikTokTargetId)||String(x.tiktokId||'')===String(window.__oneCreationTikTokRaw||''));if(ti>0){const [pinned]=arr.splice(ti,1);arr.unshift(pinned);}}if(verticalFeedMode==='twitch-clips')arr=diverseByCreator(arr,60);else arr=arr.slice(0,60);
  if(!arr.length){root.innerHTML=hasUnavailableTikToks?'<div class="vempty" role="status"><div><b>Vidéos temporairement indisponibles</b><br><br>Les liens restent dans ton catalogue. Réessaie dans quelques minutes ou ajoute une autre vidéo.</div></div>':'<div class="vempty"><div><b>Aucun contenu réel chargé</b><br><br>'+(verticalFeedMode==='all'?'Connecte TikTok depuis ton compte ONE ou ajoute un lien public dans Réglages.':'Connecte YouTube, TikTok ou Twitch dans Réglages.')+'</div></div>';return}
- const verticalHtml=arr.map((x,index)=>`<article class="vslide" data-id="${v17Escape(x.id)}" data-platform="${v17Escape(x.p)}" ${x.isTwitchVod?'data-twitch-vod="1"':x.isTwitchClip?'data-twitch-clip="1"':''}><div class="vslideMedia">${x.thumbnail?(x.p==='twitch'?`<img class="twitchPreviewBg" data-preview-src="${v17Escape(x.thumbnail)}" src="${v17Escape(x.thumbnail)}" alt="" loading="lazy"><div class="twitchPreviewFrame"><img data-preview-src="${v17Escape(x.thumbnail)}" src="${v17Escape(x.thumbnail)}" alt="Aperçu du live ${v17Escape(x.creator)}" loading="lazy"></div>`:`<img src="${v17Escape(x.thumbnail)}" alt="" loading="${index<2?'eager':'lazy'}" decoding="async" ${index===0?'fetchpriority="high"':''}>`):`<div style="font-size:72px">${x.icon||'▶'}</div>`}<div class="vloading">Chargement du lecteur…</div>${x.p==='tiktok'?`<button class="vslidePlay" onclick="v17ActivateTikTok(this.closest('.vslide'))">▶</button>`:`<button class="vslidePlay" onclick="this.closest('.vslide').dataset.platform==='twitch'?v1822TwitchPlayButton(this.closest('.vslide')):v17ActivateSlide(this.closest('.vslide'))">▶</button>`}</div><div class="vslideShade"></div><div class="vslideInfo"><div class="vplatform">${x.live?'🔴 LIVE':platformName(x.p)}</div><div class="vslideCreator">@${v17Escape(x.creator)}</div><div class="vslideTitle">${v17Escape(x.title)}</div><div class="vslideMeta">${v17Escape(x.meta||'')}${x.duration&&x.duration!=='YouTube'?' · '+v17Escape(x.duration):''}</div><div class="vslideWhy">${recommendationReason(x)}</div></div><div class="vrail"><button class="${state.liked.has(String(x.id))?'on':''}" onclick="v17Rate('${v17Escape(x.id)}','like')">👍</button><small>J’aime</small>${x.p==='tiktok'?`<button type="button" aria-label="Ouvrir les commentaires ONE" onclick="oneOpenComments('${v17Escape(x.id)}',this)">💬</button><small>Commentaires</small><button type="button" aria-label="Partager" onclick="oneShareVertical('${v17Escape(x.id)}')">↗</button><small>Partager</small>`:''}<button data-one-favorite class="${state.saved.has(x.id)?'on':''}" onclick="v17Save('${v17Escape(x.id)}')">♡</button><small>Favori</small>${x.p==='youtube'?`<button class="${musicPlaylistHas(x.id)?'on':''}" onclick="toggleMusicPlaylist('${v17Escape(x.id)}');renderVerticalFeed()">🎵</button><small>Playlist</small>`:''}<button onclick="v17Rate('${v17Escape(x.id)}','dislike')">👎</button><small>Passer</small></div></article>`).join('');
+ const verticalHtml=arr.map((x,index)=>`<article class="vslide" data-id="${v17Escape(x.id)}" data-platform="${v17Escape(x.p)}" ${x.isTwitchVod?'data-twitch-vod="1"':x.isTwitchClip?'data-twitch-clip="1"':''}><div class="vslideMedia">${x.thumbnail?(x.p==='twitch'?`<img class="twitchPreviewBg" data-preview-src="${v17Escape(x.thumbnail)}" src="${v17Escape(x.thumbnail)}" alt="" loading="lazy"><div class="twitchPreviewFrame"><img data-preview-src="${v17Escape(x.thumbnail)}" src="${v17Escape(x.thumbnail)}" alt="Aperçu du live ${v17Escape(x.creator)}" loading="lazy"></div>`:`<img src="${v17Escape(x.thumbnail)}" alt="" loading="${index<2?'eager':'lazy'}" decoding="async" ${index===0?'fetchpriority="high"':''}>`):`<div style="font-size:72px">${x.icon||'▶'}</div>`}${x.p==='tiktok'?'':'<div class="vloading">Chargement du lecteur…</div>'}${x.p==='tiktok'?`<button class="vslidePlay" onclick="v17ActivateTikTok(this.closest('.vslide'))">▶</button>`:`<button class="vslidePlay" onclick="this.closest('.vslide').dataset.platform==='twitch'?v1822TwitchPlayButton(this.closest('.vslide')):v17ActivateSlide(this.closest('.vslide'))">▶</button>`}</div><div class="vslideShade"></div><div class="vslideInfo"><div class="vplatform">${x.live?'🔴 LIVE':platformName(x.p)}</div><div class="vslideCreator">@${v17Escape(x.creator)}</div><div class="vslideTitle">${v17Escape(x.title)}</div><div class="vslideMeta">${v17Escape(x.meta||'')}${x.duration&&x.duration!=='YouTube'?' · '+v17Escape(x.duration):''}</div><div class="vslideWhy">${recommendationReason(x)}</div></div><div class="vrail"><button class="${state.liked.has(String(x.id))?'on':''}" onclick="v17Rate('${v17Escape(x.id)}','like')">👍</button><small>J’aime</small>${x.p==='tiktok'?`<button type="button" aria-label="Ouvrir les commentaires ONE" onclick="oneOpenComments('${v17Escape(x.id)}',this)">💬</button><small>Commentaires</small><button type="button" aria-label="Partager" onclick="oneShareVertical('${v17Escape(x.id)}')">↗</button><small>Partager</small>`:''}<button data-one-favorite class="${state.saved.has(x.id)?'on':''}" onclick="v17Save('${v17Escape(x.id)}')">♡</button><small>Favori</small>${x.p==='youtube'?`<button class="${musicPlaylistHas(x.id)?'on':''}" onclick="toggleMusicPlaylist('${v17Escape(x.id)}');renderVerticalFeed()">🎵</button><small>Playlist</small>`:''}<button onclick="v17Rate('${v17Escape(x.id)}','dislike')">👎</button><small>Passer</small></div></article>`).join('');
  if(!oneStableContent(root,verticalHtml,verticalFeedMode))return;v17SetupObserver(); v17ApplySound();
 }
 async function v17ToggleFullscreen(){
@@ -3239,8 +3228,8 @@ html:fullscreen{margin:0!important;padding:0!important;overflow:hidden;scrollbar
 #vfeed .vslide[data-platform="tiktok"] .vslideMedia{background:radial-gradient(ellipse at 50% 38%,#38314d,#191822 70%)}
 /* Keep a fast start clear. A longer wait exposes one tappable action above the caption. */
 @keyframes oneTikTokStartAction{from{visibility:hidden}to{visibility:visible}}
-#vfeed .vslide[data-platform="tiktok"][data-active="1"][data-tt-controls-ready="0"] .oneTapPlayback::after{content:attr(aria-label);place-self:center;padding:8px 14px;border-radius:1em;background:#191822ed;color:#fff;font:600 14px/1.4 system-ui;animation:oneTikTokStartAction 0s .7s backwards}
-#vfeed .vslide .oneTapPlayback:focus-visible::after{animation:none}
+#vfeed .vslide[data-platform="tiktok"][data-active="1"][data-tt-controls-ready="0"] .oneTapPlayback::after{content:attr(aria-label);place-self:center;padding:8px 14px;border-radius:1em;background:#191822ed;color:#fff;font:600 14px/1.4 system-ui;animation:oneTikTokStartAction 0s 1s backwards}
+#vfeed .vslide .oneTapPlayback:focus-visible::after{animation:none!important}
 #vfeed .vslideMedia:has(.oneTikTokStatus) .oneTapPlayback::after{display:none}
 @media(prefers-reduced-motion:no-preference){
  #vfeed .vslide[data-platform="tiktok"][data-tt-controls-ready="1"] .vslideMedia iframe{transition:opacity .12s ease-out}

@@ -142,28 +142,6 @@ test('startup keeps the poster across the old timeout, readiness and a stationar
   r.message(f,'onStateChange',1);r.message(f,'onCurrentTime',{currentTime:0});r.tick(3000);r.message(f,'onCurrentTime',{currentTime:0});assert.equal(f.style.opacity,'0');assert.equal(s.dataset.ttVisualReady,'0');
   r.playing(f);assert.equal(s.dataset.ttVisualReady,'1');
 });
-test('a slow start offers recovery after five seconds without dropping the next reader',()=>{
- const r=recoverySetup(),[s,next]=r.slides;r.context.v17ActivateSlide(s);
- const frame=r.frame(s),neighbour=r.frame(next);
- r.tick(3900);r.message(frame,'onPlayerReady');r.message(frame,'onStateChange',3);
- r.tick(1101);assert(r.button(s,'Réessayer'));assert.equal(r.frame(next),neighbour);
- assert.equal(r.frame(s),frame);assert.equal(s.dataset.ttTimeAdvanced,'0');
- r.playing(frame);assert.equal(r.status(s),null);assert.equal(r.frame(s),frame);
-});
-test('a loaded promoted preview with no API gets one foreground attempt; a pending download is kept',()=>{
- for(const loaded of [false,true]){
-  const r=recoverySetup();r.context.ONETikTokPreload=preload.install(r.context);
-  const [first,next]=r.slides;r.context.v17ActivateSlide(first);const original=r.frame(next);
-  r.context.v17StepSlide(first,1);if(loaded)original.onload();r.tick(5001);
-  const active=r.frame(next);assert.equal(active!==original,loaded);assert(r.button(next,'Réessayer'));
-  if(loaded){
-   assert.equal(active.dataset.onePlayPending,'1');
-   active.onload();r.message(active,'onPlayerReady');assert.equal(active.messages.at(-1).data.type,'play');
-   r.tick(6000);assert.equal(r.frame(next),active);r.playing(active);assert.equal(r.status(next),null);
-  }
-  r.context.ONETikTokPreload.stop();
- }
-});
 test('the startup action requests playback from the ready reader in the tap gesture',()=>{
  const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);r.context.attachTikTokPlaybackControls();
  const f=r.frame(s);r.message(f,'onPlayerReady');const count=f.messages.length;
