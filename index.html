@@ -978,7 +978,7 @@ function v17PrepareTikTokPoster(slide,frame){
  const img=slide.querySelector('.vslideMedia img');
  if(img){img.style.opacity='1';img.onerror=()=>{img.style.visibility='hidden';};img.onload=()=>{img.style.visibility='';};if(img.complete&&img.naturalWidth===0)img.style.visibility='hidden';}
  frame.style.pointerEvents='none';
- const tap=slide.querySelector('.oneTapPlayback');if(tap)tap.setAttribute('aria-label','Afficher le lecteur TikTok');
+ const tap=slide.querySelector('.oneTapPlayback');if(tap)tap.setAttribute('aria-label','Lancer la vidéo');
 }
 function v17StepSlide(slide,direction,automatic=false){
  const target=v17NextPlayableSlide(slide,direction);
@@ -986,7 +986,7 @@ function v17StepSlide(slide,direction,automatic=false){
  if(!automatic)v17TikTokAutoSkips=0;
  target.scrollIntoView({behavior:'auto',block:'start'});v17ActivateSlide(target);
 }
-function v17TikTokNativePlayer(slide){
+function v17TikTokNativePlayer(slide,reason='manual'){
  const x=v17ItemById(slide?.dataset.id),media=slide?.querySelector('.vslideMedia');
  if(!x||!media||slide.getAttribute('data-active')!=='1')return;
  v17ClearTikTokTimers(slide);
@@ -998,12 +998,13 @@ function v17TikTokNativePlayer(slide){
  const frame=v17CreateTikTokFrame();
  frame.src=url.href;frame.title='Lecteur TikTok';frame.allow='autoplay *; encrypted-media; fullscreen; picture-in-picture';frame.allowFullscreen=true;
  frame.dataset.provider='tiktok';frame.dataset.oneManual='1';frame.setAttribute('playsinline','');
+ if(reason==='startup')frame.dataset.onePlayPending='1';
  frame.onload=()=>{if(!frame.isConnected)return;frame.dataset.oneLoaded='1';if(frame.dataset.onePlayPending==='1')v17WatchTikTokAutoplay(slide,frame);};
  frame.style.opacity='1';frame.style.pointerEvents='auto';
  slide.dataset.ttManual='1';slide.dataset.ttControlsReady='1';slide.dataset.ttNativeInput='1';slide.dataset.ttPlaying='0';slide.dataset.ttVisualReady='0';delete slide.dataset.oneUserPaused;delete slide.dataset.ttState;
  media.appendChild(frame);const img=media.querySelector('img');if(img)img.style.opacity='0';
  media.classList.remove('playing','loading');
- v17TikTokFallback(slide,'manual');
+ v17TikTokFallback(slide,reason);
 }
 async function v17CopyTikTokDiagnostic(slide){
  const frame=slide?.querySelector('iframe'),url=frame?.src?new URL(frame.src):null;
@@ -1021,20 +1022,20 @@ function v17TikTokFallback(slide,reason='network'){
   slide.dataset.ttUnavailable='1';delete slide.dataset.ttControlsReady;delete slide.dataset.ttNativeInput;
   media.querySelectorAll('iframe').forEach(frame=>{v17SendTikTok(frame,'pause');frame.remove();});
   const img=media.querySelector('img');if(img)img.style.opacity='1';
- }else if(reason!=='slow'||v17TikTokHasPicture(slide.querySelector('iframe')))v17ShowTikTokControls(slide);
+ }else if(!['slow','startup'].includes(reason)||v17TikTokHasPicture(slide.querySelector('iframe')))v17ShowTikTokControls(slide);
  media.classList.remove('loading','playing');
  const play=media.querySelector('.vslidePlay');if(play)play.style.display='none';
  let panel=media.querySelector('.oneTikTokStatus');
  if(!panel){panel=document.createElement('section');panel.className='oneTikTokStatus';panel.setAttribute('aria-label','Lecture TikTok');media.appendChild(panel);}
  panel.replaceChildren();panel.hidden=false;
  const message=document.createElement('p');message.setAttribute('role','status');
- message.textContent=reason==='invalid'?'Cette vidéo est indisponible dans le lecteur TikTok.':reason==='manual'||reason==='autoplay'?'Appuie sur ▶ dans le lecteur TikTok pour lancer la vidéo.':reason==='slow'?'TikTok met plus de temps à charger. Tu peux afficher le lecteur ou réessayer.':'La lecture a été interrompue. Tu peux réessayer ou passer à la suivante.';
+ message.textContent=reason==='invalid'?'Cette vidéo est indisponible dans le lecteur TikTok.':reason==='manual'||reason==='autoplay'?'Appuie sur ▶ dans le lecteur TikTok pour lancer la vidéo.':reason==='startup'?'TikTok met plus de temps à démarrer.':reason==='slow'?'TikTok met plus de temps à charger. Tu peux afficher le lecteur ou réessayer.':'La lecture a été interrompue. Tu peux réessayer ou passer à la suivante.';
  panel.appendChild(message);
  const actions=document.createElement('div');panel.appendChild(actions);
  if(!['invalid','manual','autoplay'].includes(reason)){
   const retry=document.createElement('button');retry.type='button';retry.textContent='Réessayer';retry.onclick=e=>{e.stopPropagation();v17TikTokNativePlayer(slide);};actions.appendChild(retry);
  }
- if(reason==='slow'){
+ if((reason==='slow'||reason==='startup')&&slide.dataset.ttNativeInput!=='1'){
   const show=document.createElement('button');show.type='button';show.textContent='Afficher le lecteur TikTok';
   show.onclick=e=>{e.stopPropagation();panel.remove();v17ShowTikTokControls(slide);};actions.appendChild(show);
  }
@@ -1345,8 +1346,13 @@ function v121RevealTikTokFrame(slide){
 
 function v121ArmTikTokVisualWatch(slide){
  if(!slide)return;
- slide._ttVisualDeadline=performance.now()+15000;
- if(slide._ttVisualTimer!=null)return;
+ const starting=slide.dataset.ttTimeAdvanced!=='1';
+ const timeout=starting?5000:15000;
+ if(slide._ttVisualTimer!=null){
+  if(!starting)slide._ttVisualDeadline=performance.now()+timeout;
+  return;
+ }
+ slide._ttVisualDeadline=performance.now()+timeout;
  const frame=slide.querySelector('iframe');
  function check(){
   slide._ttVisualTimer=null;
@@ -1354,9 +1360,14 @@ function v121ArmTikTokVisualWatch(slide){
   const remaining=slide._ttVisualDeadline-performance.now();
   if(remaining>0){slide._ttVisualTimer=setTimeout(check,remaining);return;}
   oneTTTrace('lecture sans progression',slide,frame,{time:frame?._oneTTLastTime??null});
-  v17TikTokFallback(slide,'slow');
+  // A promoted preview can finish loading offscreen and never expose its command API.
+  // Retry it once in the foreground. A fresh active iframe has no preview marker.
+  if(slide.dataset.ttTimeAdvanced!=='1'&&frame?.dataset.oneMutedPreview==='1'&&frame.dataset.oneLoaded==='1'&&frame.dataset.oneReady!=='1'&&!frame.dataset.onePreloadError&&frame._oneTTLastTime==null&&!slide.dataset.ttState&&slide.dataset.ttNativeInput!=='1'){
+   v17TikTokNativePlayer(slide,'startup');return;
+  }
+  v17TikTokFallback(slide,slide.dataset.ttTimeAdvanced==='1'?'slow':'startup');
  }
- slide._ttVisualTimer=setTimeout(check,15000);
+ slide._ttVisualTimer=setTimeout(check,timeout);
 }
 window.addEventListener('message',e=>{
  const d=e.data;if(e.origin!=='https://www.tiktok.com'||!d||d['x-tiktok-player']!==true)return;
@@ -3226,8 +3237,11 @@ html:fullscreen{margin:0!important;padding:0!important;overflow:hidden;scrollbar
 <style id="oneTikTokCleanPlayback">
 /* Keep the poster visible across the swipe, including when its URL is missing or expired. */
 #vfeed .vslide[data-platform="tiktok"] .vslideMedia{background:radial-gradient(ellipse at 50% 38%,#38314d,#191822 70%)}
-#vfeed .vslide[data-platform="tiktok"][data-active="1"][data-tt-controls-ready="0"] .vloading{display:block!important;inset:auto auto 22% 50%;transform:translateX(-50%);width:max-content;max-width:85%;padding:6px 12px;border-radius:1em;background:#181721e8;color:#fff;font:500 13px/1.4 system-ui}
-#vfeed .vslide[data-platform="tiktok"][data-active="1"][data-tt-controls-ready="0"] .oneTapPlayback::after{content:attr(aria-label);position:absolute;bottom:1em;justify-self:center;padding:7px 12px;border-radius:1em;background:#191822df;color:#fff;font:500 13px/1.4 system-ui}
+/* Keep a fast start clear. A longer wait exposes one tappable action above the caption. */
+@keyframes oneTikTokStartAction{from{visibility:hidden}to{visibility:visible}}
+#vfeed .vslide[data-platform="tiktok"][data-active="1"][data-tt-controls-ready="0"] .oneTapPlayback::after{content:attr(aria-label);place-self:center;padding:8px 14px;border-radius:1em;background:#191822ed;color:#fff;font:600 14px/1.4 system-ui;animation:oneTikTokStartAction 0s .7s backwards}
+#vfeed .vslide .oneTapPlayback:focus-visible::after{animation:none}
+#vfeed .vslideMedia:has(.oneTikTokStatus) .oneTapPlayback::after{display:none}
 @media(prefers-reduced-motion:no-preference){
  #vfeed .vslide[data-platform="tiktok"][data-tt-controls-ready="1"] .vslideMedia iframe{transition:opacity .12s ease-out}
  #vfeed .vslide[data-platform="tiktok"][data-tt-controls-ready="1"] .vslideMedia img{transition:opacity .18s ease-in}
@@ -3353,14 +3367,18 @@ html:fullscreen{margin:0!important;padding:0!important;overflow:hidden;scrollbar
    b.onclick=e=>{e.preventDefault();e.stopPropagation();if(moved)return;
     const f=media.querySelector('iframe');if(!f)return;
     const slide=media.closest('.vslide');if(slide&&slide.getAttribute('data-active')!=='1')return;
-    if(slide&&slide.dataset.ttVisualReady!=='1'){v17ShowTikTokControls(slide);return;}
+    if(slide&&slide.dataset.ttVisualReady!=='1'){
+     v17ShowTikTokControls(slide);
+     f.dataset.onePlayPending='1';v17ResumeTikTokFrame(slide);
+     return;
+    }
     const pause=owner.dataset.oneUserPaused!=='1'&&(!slide||slide.dataset.ttPlaying==='1');owner.dataset.oneUserPaused=pause?'1':'0';
     b.setAttribute('aria-pressed',String(pause));b.setAttribute('aria-label',pause?'Reprendre la vidéo':'Mettre la vidéo en pause');
     v17SendTikTok(f,pause?'pause':'play',undefined,true);
     if(slide){if(pause){clearTimeout(slide._ttVisualTimer);slide._ttVisualTimer=null;}else v121ArmTikTokVisualWatch(slide);}
    };
   }
-  if(b._frame!==frame){b._frame=frame;delete owner.dataset.oneUserPaused;b.setAttribute('aria-pressed','false');b.setAttribute('aria-label',owner.dataset.platform==='tiktok'&&owner.dataset.ttVisualReady!=='1'?'Afficher le lecteur TikTok':'Mettre la vidéo en pause');}
+  if(b._frame!==frame){b._frame=frame;delete owner.dataset.oneUserPaused;b.setAttribute('aria-pressed','false');b.setAttribute('aria-label',owner.dataset.platform==='tiktok'&&owner.dataset.ttVisualReady!=='1'?'Lancer la vidéo':'Mettre la vidéo en pause');}
  });}
  const observer=new MutationObserver(oneFrameTask(attachTikTokPlaybackControls));
  for(const id of ['vfeed','feed'])observer.observe(document.getElementById(id),{childList:true,subtree:true});

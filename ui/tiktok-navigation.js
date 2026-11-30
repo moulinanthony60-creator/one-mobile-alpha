@@ -61,7 +61,7 @@
     // No automatic next-video request on failure; keep the explicit Next button.
     for(const button of panel?.querySelectorAll('button')||[])if(button.textContent==='Rester ici')button.remove();
    }
-   if(!['network','slow'].includes(reason)||slide?.getAttribute('data-active')!=='1')return result;
+   if(!['network','slow','startup'].includes(reason)||slide?.getAttribute('data-active')!=='1')return result;
    // The network/slow fallback puts retry first; do not depend on translated text.
    const retry=slide.querySelector('.oneTikTokStatus button');
    if(retry)retry.onclick=event=>{
