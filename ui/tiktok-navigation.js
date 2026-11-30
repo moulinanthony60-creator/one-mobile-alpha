@@ -11,22 +11,29 @@
   let redirects=new WeakMap();
   const root=doc.getElementById('vfeedScroller');
   const preload=host.v124PreloadTikTokSlide,neighbors=host.v17TikTokNeighbors,fallback=host.v17TikTokFallback;
-  let recovery=false;
+  let isolatedSlide=null;
   let clocks=new WeakMap();
   const retried=new WeakMap();
   function isolate(slide){
    if(!slide||slide.dataset.platform!=='tiktok'||slide.getAttribute('data-active')!=='1')return;
-   if(!recovery)host.oneTTTrace?.('lecture isolée après erreur',slide,slide.querySelector('iframe'));
-   recovery=true;clocks=new WeakMap();
+   if(isolatedSlide!==slide)host.oneTTTrace?.('lecture isolée après erreur',slide,slide.querySelector('iframe'));
+   isolatedSlide=slide;clocks=new WeakMap();
    doc.querySelectorAll('.vslide[data-platform="tiktok"]').forEach(other=>{if(other!==slide)host.v17RestoreSlide(other);});
   }
-  function surrounding(slide){return recovery?[]:neighbors.call(this,slide);}
+  function surrounding(slide){
+   if(slide===isolatedSlide)return [];
+   const windowSlides=neighbors.call(this,slide);
+   return isolatedSlide?windowSlides.filter(s=>s!==isolatedSlide):windowSlides;
+  }
   function warm(slide,autoplayMuted=false){
    const active=doc.querySelector('.vslide[data-active="1"]');
-   if(recovery||!surrounding(active).includes(slide))return;
-   if(!autoplayMuted&&slide===host.v17NextPlayableSlide(active,1)){
-    const next=host.ONETikTokPreload?.createNext?.(active,slide,preload);
-    if(next)return next;
+   if(!surrounding(active).includes(slide))return;
+   const next=host.v17NextPlayableSlide(active,1);
+   // The decoder will open N+2 directly. A passive embed here would often be downloaded twice.
+   if(!autoplayMuted&&host.ONETikTokPreload?.createNext&&slide!==next&&slide===host.v17NextPlayableSlide(next,1))return;
+   if(!autoplayMuted&&slide===next){
+    const reader=host.ONETikTokPreload?.createNext?.(active,slide,preload);
+    if(reader)return reader;
    }
    return preload.call(this,slide,autoplayMuted);
   }
@@ -40,13 +47,14 @@
     if(['onStateChange','onPlayerError','onError'].includes(data.type))clocks.delete(frame);
     return;
    }
-   if(!recovery)return;
+   if(!isolatedSlide)return;
+   if(active!==isolatedSlide){isolatedSlide=null;resetClocks();return;}
    const time=data.value?.currentTime??data.value,previous=clocks.get(frame);
    if(doc.hidden||!doc.getElementById('vfeed')?.classList.contains('show')||active.dataset.oneUserPaused==='1'||active.dataset.ttPlaying!=='1'||typeof time!=='number'||!Number.isFinite(time)||time<0){clocks.delete(frame);return;}
    clocks.set(frame,time);
    if(previous===undefined||time<=previous||time-previous>5||active.dataset.ttTimeAdvanced!=='1'||frame.dataset.onePreloadError)return;
    // Resume warming on real visible progress, without waiting for health telemetry.
-   recovery=false;host.v120PrewarmAround(active);
+   isolatedSlide=null;host.v120PrewarmAround(active);
   }
   function failed(slide,reason='network'){
    // Legacy onError(1) is followed by the specific error in the phone trace.

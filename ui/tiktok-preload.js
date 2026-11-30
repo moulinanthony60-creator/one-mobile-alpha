@@ -24,6 +24,12 @@
     if(frame.dataset.oneMutedPreview==='1'&&(frame.dataset.oneReady!=='1'||(frame.dataset.oneWarm!=='1'&&keepReady!==true)))frame.remove();
    }
   }
+  function interruptWarmup(){
+   // A gesture can borrow the decoder before the other neighbour has a picture.
+   // Let that reader resume preparation when it becomes the immediate next slide.
+   if(warming?.dataset.oneReady==='1'&&warming.dataset.oneWarm!=='1')attempted.delete(warming);
+   finish(true);
+  }
   function canPreview(slide,frame){
    return !doc.hidden&&!host.navigator?.connection?.saveData&&doc.getElementById('vfeed')?.classList.contains('show')&&frame&&slide.dataset.oneUserPaused!=='1'&&!frame.dataset.onePreloadError;
   }
@@ -40,7 +46,7 @@
    const candidate=approaching.querySelector('iframe');
    if(candidate?.dataset.onePreload!=='1'||candidate.dataset.oneReady!=='1'||candidate.dataset.onePreloadError||!mutedEmbed(candidate))return false;
    if(warming!==candidate){
-    if(warming)finish(true);
+    if(warming)interruptWarmup();
     startMuted(candidate);
    }
    // Movement owns the deadline until promotion or until the gesture goes idle.
@@ -112,7 +118,7 @@
     // Only replace an inert passive preview. Keep ready, failed, and in-flight autoplay readers.
     if(existing.dataset.onePreload!=='1'||existing.dataset.oneReady==='1'||existing.dataset.onePreloadError||!mutedEmbed(existing)||new URL(existing.src).searchParams.get('autoplay')!=='0')return;
    }
-   if(warming)finish(true);
+   if(warming)interruptWarmup();
    existing?.remove();
    const preview=create(next,true);
    if(!preview)return;
@@ -133,7 +139,7 @@
    if(resumeApproach(slide))return;
    const neighbours=slide?host.v17TikTokNeighbors(slide):[];
    const eligible=canPreview(slide,frame);
-   const usable=eligible&&slide.dataset.ttPlaying==='1'&&slide.dataset.ttTimeAdvanced==='1';
+   const usable=eligible&&slide.dataset.ttPlaying==='1'&&(slide.dataset.ttTimeAdvanced==='1'||frame.dataset.oneWarm==='1'||frame._oneTTLastTime>0);
    const next=slide&&host.v17NextPlayableSlide(slide,1);
    const warmingNext=warming&&warming.closest('.vslide')===next;
    const early=eligible&&warmingNext;
@@ -142,10 +148,13 @@
    const preview=next?.querySelector('iframe');
    const second=usable?host.v17NextPlayableSlide(next,1):null;
    // Once the first neighbour has a picture, prepare the second while the current video is playing.
-   const forward=preview?.dataset.oneWarm==='1'&&second?[next,second]:[next];
+   const nextPrepared=preview?.dataset.oneWarm==='1'||preview?.dataset.oneHadPicture==='1';
+   const forward=nextPrepared&&second?[next,second]:[next];
    for(const target of forward){
     const reader=target?.querySelector('iframe');
-    if(neighbours.includes(target)&&frame.dataset.oneReady==='1'&&reader?.dataset.oneLoaded==='1'&&reader.dataset.oneReady!=='1'&&createNext(slide,target,host.v124PreloadTikTokSlide))return;
+    if(!neighbours.includes(target)||frame.dataset.oneReady!=='1')continue;
+    const needsReader=!reader||(reader.dataset.oneLoaded==='1'&&reader.dataset.oneReady!=='1');
+    if(needsReader&&createNext(slide,target,host.v124PreloadTikTokSlide))return;
    }
    const order=usable?[next,second,...neighbours]:[next];
    const target=order.find(s=>neighbours.includes(s)&&s?.querySelector('iframe')?.dataset.oneReady==='1'&&!s.querySelector('iframe').dataset.onePreloadError&&!attempted.has(s.querySelector('iframe')));

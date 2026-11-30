@@ -148,6 +148,12 @@ test('the startup action requests playback from the ready reader in the tap gest
  s.querySelector('.oneTapPlayback').onclick({preventDefault(){},stopPropagation(){}});
  assert.equal(f.messages.length,count+1);assert.equal(f.messages.at(-1).data.type,'play');assert.equal(r.frame(s),f);
 });
+test('a cold playing reader reveals its first positive clock sample without reporting confirmed playback early',()=>{
+ const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);
+ r.message(f,'onStateChange',1);r.message(f,'onCurrentTime',{currentTime:.18});
+ assert.equal(f.style.opacity,'1');assert.equal(s.dataset.ttTimeAdvanced,'0');
+ r.message(f,'onCurrentTime',{currentTime:.42});assert.equal(s.dataset.ttTimeAdvanced,'1');
+});
 test('a video loading longer than 4.5 seconds is retained and can recover after timeout',()=>{
   const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);
   r.tick(4501);assert.equal(r.frame(s),f);assert.equal(r.status(s),null);
@@ -166,7 +172,7 @@ test('autoplay refusal tries the same player once muted and retains native contr
 });
 test('a loaded active player starts once without inventing a ready event',()=>{
  const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);f.onload();
- r.tick(1199);assert.equal(f.messages.length,0);r.tick(1);
+ r.tick(99);assert.equal(f.messages.length,0);r.tick(1);
  assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
  assert.notEqual(f.dataset.oneReady,'1');assert.equal(s.dataset.ttTimeAdvanced,'0');
  assert.equal(f.srcWrites,1);r.tick(3000);assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);
@@ -601,6 +607,21 @@ test('playback that freezes later remains recoverable without discarding the pre
   assert(r.button(s,'Réessayer'));assert.equal(r.frame(s),f);
   assert.deepEqual(r.slides.map((v,i)=>r.frame(v)?i:null).filter(i=>i!==null),[1,2,3,4]);
 });
+test('a late pause from the preload resumes once after promotion and respects a deliberate pause',()=>{
+ for(const mode of ['late','confirmed','user','native','expired']){
+  const r=setup(),[first,s]=r.slides;r.context.v17ActivateSlide(first);const f=r.frame(s);
+  r.message(f,'onPlayerReady');assert.equal(f.messages.at(-1).data.type,'pause');
+  if(mode==='confirmed')r.message(f,'onStateChange',2);
+  r.context.v17ActivateSlide(s);r.playing(f);
+  if(mode==='user')s.dataset.oneUserPaused='1';
+  if(mode==='native')r.context.v17ShowTikTokControls(s);
+  if(mode==='expired')r.tick(2100);
+  const before=f.messages.length;r.message(f,'onStateChange',2);
+  assert.equal(f.messages.length,before+(mode==='late'?1:0));
+  if(mode==='late'){assert.equal(f.messages.at(-1).data.type,'play');assert.notEqual(s.dataset.oneUserPaused,'1');}
+  r.message(f,'onStateChange',2);assert.equal(s.dataset.oneUserPaused,'1');
+ }
+});
 test('a delayed preload pause before playback cannot cancel the startup deadline',()=>{
   const r=setup(),s=r.slides[1];r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(s);
   r.message(f,'onPlayerReady');r.context.v17ActivateSlide(s);r.message(f,'onStateChange',1);r.message(f,'onStateChange',2);
@@ -737,8 +758,8 @@ test('after native unmute: deferred startup repair stays silent while hidden, in
 
 // Replay the repeated unavailable-slot callbacks reported by the Android diagnostic.
 const navigation=require('../ui/tiktok-navigation.js');
-function navigationSetup(soundPreference){
- const r=setup(8,soundPreference),root=new Element('div');root.style.scrollBehavior='smooth';
+function navigationSetup(soundPreference,count=8){
+ const r=setup(count,soundPreference),root=new Element('div');root.style.scrollBehavior='smooth';
  r.document.getElementById=id=>id==='vfeed'?r.feed:id==='vfeedScroller'?root:null;
  root.removeEventListener=(type,fn)=>{if(root.handlers?.[type]===fn)delete root.handlers[type];};
  const created=[];const create=r.document.createElement;
@@ -877,14 +898,14 @@ test('two quick swipes reuse the playable second neighbour without waiting for t
  for(const firstPlaying of [false,true]){
   const r=recoverySetup();r.context.ONETikTokPreload=preload.install(r.context);
   const [a,b,c]=r.slides;r.context.v17ActivateSlide(a);
-  const passive=r.frame(c);passive.onload();
+  assert.equal(r.frame(c),null);
   const middle=r.frame(b);
   if(firstPlaying){
    r.message(middle,'onPlayerReady');r.message(middle,'onCurrentTime',{currentTime:.1});r.playing(r.frame(a));
-   assert.notEqual(r.frame(c),passive);assert.equal(r.frame(c).dataset.oneWarming,'1');
-  }else assert.equal(r.frame(c),passive);
+   assert.equal(r.frame(c).dataset.oneWarming,'1');
+  }else assert.equal(r.frame(c),null);
   const before=r.frame(c);r.context.v17StepSlide(a,1);const third=r.frame(c);
-  if(firstPlaying)assert.equal(third,before);else assert.notEqual(third,passive);
+  if(firstPlaying)assert.equal(third,before);else assert(third);
   assert.equal(b.dataset.ttTimeAdvanced,'0');assert.equal(new URL(third.src).searchParams.get('autoplay'),'1');
   r.context.v17StepSlide(b,1);assert.equal(r.frame(c),third);
   r.message(third,'onPlayerReady');assert(third.messages.some(m=>m.data.type==='play'));
@@ -913,12 +934,26 @@ test('fast swipes, a hidden tab, and data saver keep speculative playback bounde
   r.warming.stop();
  }
 });
+test('twenty-one forward transitions use one reader per clip and resume without a manual tap',()=>{
+ const r=navigationSetup('1',22);r.install();r.context.ONETikTokPreload=preload.install(r.context);
+ r.context.v17ActivateSlide(r.slides[0]);
+ for(const [i,slide] of r.slides.entries()){
+  const f=r.frame(slide);
+  if(i)r.context.v17StepSlide(r.slides[i-1],1);
+  assert.equal(r.frame(slide),f);r.message(f,'onPlayerReady');r.playing(f);
+  assert(f.messages.some(m=>m.data.type==='play'));assert.equal(slide.dataset.ttVisualReady,'1');
+  const next=r.frame(r.slides[i+1]||slide);
+  if(i+1<r.slides.length){r.message(next,'onPlayerReady');r.message(next,'onCurrentTime',{currentTime:.1});}
+  assert(r.document.querySelectorAll('iframe').length<=4);
+ }
+ assert.equal(r.created.length,r.slides.length);r.context.ONETikTokPreload.stop();
+});
 test('first forward swipe retains the original muted autoplay request even before either API is ready',()=>{
  const r=recoverySetup();r.context.ONETikTokPreload=preload.install(r.context);
  const [current,next,second]=r.slides;r.context.v17ActivateSlide(current);
  const f=r.frame(next);
  assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');assert.equal(new URL(f.src).searchParams.get('muted'),'1');
- assert.equal(new URL(r.frame(second).src).searchParams.get('autoplay'),'0');
+ assert.equal(r.frame(second),null);
  assert.equal(f.dataset.oneWarming,'1');assert.equal(current.dataset.ttTimeAdvanced,'0');
  r.context.v17StepSlide(current,1);r.message(f,'onPlayerReady');r.tick(4100);
  assert.equal(r.frame(next),f);assert.equal(f.srcWrites,1);
@@ -1000,12 +1035,24 @@ test('a promoted picture reporting playing with a stalled clock gets one retry w
   r.message(f,'onCurrentTime',{currentTime:.1});r.context.v17ActivateSlide(s);
   r.message(f,'onStateChange',1);const count=()=>f.messages.filter(m=>m.data.type==='play').length,before=count();
   if(state==='moving')r.playing(f);
-  if(state==='paused')r.message(f,'onStateChange',2);
+  if(state==='paused'){s.dataset.oneUserPaused='1';r.message(f,'onStateChange',2);}
   if(state==='buffering')r.message(f,'onStateChange',3);
   if(state==='away')r.context.v17ActivateSlide(r.slides[4]);
   r.tick(520);r.tick(520);assert.equal(count(),before+(state==='stalled'?1:0));
   r.warming.stop();
  }
+});
+test('interrupting the second warmup for a gesture does not strand the next ready reader',()=>{
+ const r=preloadSetup(),current=r.slides[2],next=r.frame(r.slides[3]),second=r.frame(r.slides[4]);
+ r.playing(r.frame(current));r.message(next,'onCurrentTime',{currentTime:.1});
+ assert.equal(second.dataset.oneWarming,'1');
+ r.root.handlers.touchstart({touches:[{clientX:30,clientY:300}]});
+ r.root.handlers.touchmove({touches:[{clientX:30,clientY:240}]});
+ assert.equal(second.messages.at(-1).data.type,'pause');
+ r.context.v17StepSlide(current,1);r.playing(next);
+ assert.equal(second.dataset.oneWarming,'1');assert.equal(second.messages.at(-1).data.type,'play');
+ r.message(second,'onCurrentTime',{currentTime:.1});assert.equal(second.dataset.oneWarm,'1');
+ r.warming.stop();
 });
 test('a quick swipe can start a ready neighbour even while the foreground video is still loading',()=>{
  const r=preloadSetup(),current=r.slides[2],next=r.frame(r.slides[3]);
@@ -1072,7 +1119,8 @@ test('a playback failure releases background frames without reloading or leaving
  assert.equal(r.document.querySelectorAll('iframe').length,1);assert.equal(r.frame(s),f);assert.equal(r.created.length,created);
  r.context.v120PrewarmAround(s);r.context.v124PreloadTikTokSlide(r.slides[3]);
  assert.equal(r.document.querySelectorAll('iframe').length,1);assert.equal(r.created.length,created);
- r.context.v17StepSlide(s,1);assert.equal(r.document.querySelectorAll('iframe').length,1);assert.equal(r.slides[3].dataset.active,'1');
+ r.context.v17StepSlide(s,1);assert.equal(r.slides[3].dataset.active,'1');
+ assert.equal(r.frame(s),null);assert(r.frame(r.slides[4]));
 });
 test('explicit retry creates one active frame and requests sound then playback only once',()=>{
  const r=recoverySetup();const s=r.slides[2];r.context.v17ActivateSlide(s);let f=r.frame(s);
