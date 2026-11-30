@@ -19,7 +19,7 @@ fixture = control_style+'<button id="fixtureEnter" hidden>Ouvrir TikTok</button>
     f'<article class="vslide" data-platform="tiktok" data-id="tt_ext_{key}"><div class="vslideMedia"><img><button class="vslidePlay">▶</button></div></article>' for key in ids)+'</div></section>'
 setup = '''
 window.v17ActiveId='';window.v17Muted=true;window.v17Volume=50;window.v17TwitchPlayers={};
-localStorage.setItem('one_tiktok_sound_v3','0');
+if(!location.search)localStorage.setItem('one_tiktok_sound_v4','1');
 const ids=IDS,items=new Map(ids.map(id=>['tt_ext_'+id,{id:'tt_ext_'+id,p:'tiktok',tiktokId:id,creator:'Fixture',tiktokPlayable:true}]));
 window.v17ItemById=id=>items.get(String(id));window.platformName=p=>p;window.v1814RememberSoundGesture=()=>{};
 window.oneTTTrace=()=>{};window.toast=()=>{};window.learnFromItem=()=>{};window.v1814NativeMuted=()=>true;
@@ -81,7 +81,7 @@ with sync_playwright() as p:
         zero=scenario.startswith('zero_')
         audible=scenario=='refused'
         missing_ready=zero or scenario in ('no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume')
-        wants_audio=zero or scenario in ('entry_sound','late_ready_sound','sound_button','buffered_sound')
+        wants_audio=zero or audible or scenario in ('entry_sound','late_ready_sound','sound_button','buffered_sound')
         context = browser.new_context(viewport={'width':390,'height':844})
         page = context.new_page()
         errors=[]
@@ -140,6 +140,11 @@ with sync_playwright() as p:
             # N is buffering for 2.3 s. N+1 must already have decoded and parked.
             wait("slides[1].querySelector('iframe')?.dataset.oneWarm==='1' && slides[0].dataset.ttTimeAdvanced==='0'")
             assert inspect("fixtureReports['"+ids[1]+"']?.muted") is True
+        if audible:
+            wait("slides[0].querySelector('iframe')?.dataset.onePreloadError==='3002'")
+            wait("fixtureReports['"+ids[0]+"']?.refusals.includes('NotAllowedError')")
+            assert inspect("!fixtureReports['"+ids[0]+"'].commands.includes('mute')")
+            page.get_by_role('button',name='Activer le son TikTok',exact=True).click()
         wait("slides[0].dataset.ttTimeAdvanced==='1' && fixtureReports['"+ids[0]+"']?.time>.4")
         if scenario=='zero_document':
             assert len(pending_covers)==1
@@ -160,8 +165,8 @@ with sync_playwright() as p:
             assert first['commands'].count('play')==(2 if zero and scenario!='zero_document' else 1)
             assert ('unMute' in first['commands']) is (zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'))
             assert inspect("new URL(slides[0].querySelector('iframe').src).searchParams.get('muted')")==('0' if zero or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '1')
-        assert first['muted'] is (not zero and scenario not in ('entry_sound','late_ready_sound','buffered_sound')) and first['paused'] is False and first['activated'] is False
-        assert inspect("localStorage.getItem('one_tiktok_sound_v3')")=='0'
+        assert first['muted'] is (not audible and not zero and scenario not in ('entry_sound','late_ready_sound','buffered_sound')) and first['paused'] is False and first['activated'] is False
+        assert inspect("localStorage.getItem('one_tiktok_sound_v4')")==('0' if zero or audible or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '1')
         if scenario=='sound_button':
             page.get_by_role('button',name='Activer le son TikTok',exact=True).click()
             wait("fixtureReports['"+ids[0]+"']?.muted===false && !fixtureReports['"+ids[0]+"'].paused")
@@ -193,7 +198,7 @@ with sync_playwright() as p:
             wait("fixtureReports['"+ids[2]+"']?.muted===true && !fixtureReports['"+ids[2]+"'].paused")
             inspect('v17StepSlide(slides[2],-1)')
             wait("slides[1].dataset.ttTimeAdvanced==='1' && fixtureReports['"+ids[1]+"']?.muted===true && !fixtureReports['"+ids[1]+"'].paused")
-            assert inspect("localStorage.getItem('one_tiktok_sound_v3')")=='1'
+            assert inspect("localStorage.getItem('one_tiktok_sound_v4')")=='1'
         assert not errors,errors
         context.close()
     browser.close()

@@ -81,7 +81,7 @@ with sync_playwright() as p:
     assert page.evaluate("Math.abs(document.getElementById('vfeedScroller').scrollTop-slides[2].offsetTop)<2")
     assert page.locator('iframe').count()==4
     # A parked former active frame can retain autoplay=1 in its URL; it must be muted and paused.
-    assert page.evaluate("[...document.querySelectorAll('.vslide:not([data-active=\"1\"]) iframe')].every(f=>f.dataset.onePreload==='1' && new URL(f.src).searchParams.get('muted')==='1')")
+    assert page.evaluate("[...document.querySelectorAll('.vslide:not([data-active=\"1\"]) iframe')].every(f=>f.dataset.onePreload==='1')")
     for background in [f for f in page.frames if '/player/v1/' in f.url and not f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2])]:
         background.wait_for_function('window.commands')
         # A previous active video may have played; after parking it must be paused.
@@ -105,7 +105,7 @@ with sync_playwright() as p:
     frame.wait_for_function("commands.includes('play')")
     assert frame.evaluate('window.credentialless') is False
     assert 'one_tiktok_test=old-session' in frame.evaluate('document.cookie')
-    assert frame.evaluate('commands')==['mute','play']
+    assert frame.evaluate('commands')==['unMute','play']
     assert page.locator('iframe').count()==1
     frame.evaluate("parent.postMessage({'x-tiktok-player':true,type:'onStateChange',value:1},'*');parent.postMessage({'x-tiktok-player':true,type:'onCurrentTime',value:{currentTime:0}},'*')")
     page.wait_for_timeout(250)
@@ -129,7 +129,7 @@ with sync_playwright() as p:
     assert page.evaluate("slides[4].dataset.active==='1' && slides[4].querySelector('iframe')===promoted")
     promoted = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[4]))
     promoted.wait_for_function("commands.includes('play')")
-    assert promoted.evaluate("commands.slice(-2)")==['mute','play']
+    assert promoted.evaluate("commands.slice(-2)")==['unMute','play']
     page.evaluate('v17StepSlide(slides[4],-1)')
     frame = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2]))
     page.evaluate('window.readyAfterBad=slides[4].querySelector("iframe")')

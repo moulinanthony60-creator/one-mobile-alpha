@@ -849,44 +849,48 @@ function v1814RejectTwitchItem(id,slide,why='Contenu Twitch indisponible'){
 
 function v17Escape(s){return String(s||'').replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]||c))}
 function v17RawTikTokId(x){return String(x?.tiktokId||x?.id||'').replace(/^tt_(?:ext_)?/,'')}
-// Keep the native player's sound choice across slides, separate from preload muting.
+// Only explicit volume choices carry to other videos. Parked readers always stay silent.
 let v17TikTokMutedChoice=false;
-// Opening the feed requests the saved sound choice; a denied start falls back to muted playback.
-let v17TikTokAutoplayMuted=true;
-try{
- const saved=localStorage.getItem('one_tiktok_sound_v3');
- if(saved==='0'||saved==='1')v17TikTokMutedChoice=saved==='1';
- else{
-  // Older keys could record a loading-time mute as a user choice. Reset once.
-  localStorage.setItem('one_tiktok_sound_v3','0');
- }
-}catch{}
 function v17BeginTikTokAudio(){
- v17TikTokAutoplayMuted=v17TikTokMutedChoice;
+ try{
+  const saved=localStorage.getItem('one_tiktok_sound_v4');
+  if(saved==='0'||saved==='1')v17TikTokMutedChoice=saved==='1';
+  else localStorage.setItem('one_tiktok_sound_v4',v17TikTokMutedChoice?'1':'0');
+ }catch{}
+}
+v17BeginTikTokAudio();
+function v17SaveTikTokMute(muted){
+ v17TikTokMutedChoice=muted;
+ try{localStorage.setItem('one_tiktok_sound_v4',muted?'1':'0');}catch{}
+}
+function v17TikTokNeedsSound(slide){
+ const frame=slide?.querySelector('iframe');
+ return v17TikTokMutedChoice||frame?.dataset.onePreloadError==='3002'||frame?._oneTTObservedMuted===true;
 }
 function v17RepairTikTokStartupSound(slide){
  const frame=slide?.querySelector('iframe');
- if(!frame||v17TikTokAutoplayMuted||v17TikTokMutedChoice!==false||frame.dataset.oneSoundAttempt!=='1'||frame._oneTTObservedMuted!==true||frame.dataset.oneStartupSoundRepair==='1'||frame.dataset.onePreloadError||slide.dataset.ttPlaying!=='1'||slide.dataset.ttTimeAdvanced==='1'||slide.dataset.oneUserPaused==='1'||slide.getAttribute('data-active')!=='1'||document.hidden||!document.getElementById('vfeed')?.classList.contains('show'))return;
- frame.dataset.oneStartupSoundRepair='1';oneTTTrace('sourdine automatique au démarrage',slide,frame);
+ if(!frame||v17TikTokMutedChoice||frame.dataset.oneSoundAttempt!=='1'||frame._oneTTObservedMuted!==true||frame.dataset.oneStartupSoundRepair==='1'||frame.dataset.onePreloadError||slide.dataset.ttPlaying!=='1'||slide.dataset.oneUserPaused==='1'||slide.getAttribute('data-active')!=='1'||document.hidden||!document.getElementById('vfeed')?.classList.contains('show'))return;
+ frame.dataset.oneStartupSoundRepair='1';oneTTTrace('rétablissement du son demandé',slide,frame);
  v17SendTikTok(frame,'unMute',undefined,true);
 }
 function v17RememberTikTokMute(frame,muted,remember=true){
  if(typeof muted!=='boolean')return;
  const previous=frame._oneTTObservedMuted;frame._oneTTObservedMuted=muted;
- const slide=frame.closest('.vslide');
- if(remember&&muted&&v17TikTokMutedChoice===false&&frame.dataset.oneSoundAttempt==='1'&&slide?.dataset.ttTimeAdvanced!=='1'&&slide.dataset.oneUserPaused!=='1'){
-  // Loading-time mutes can arrive before or after playing. They are not user choices.
-  // If playback has not started, repair at the playing event instead of racing it.
-  v17RepairTikTokStartupSound(slide);
-  return;
+ if(!remember)return;
+ if(!muted&&previous!==false)frame._oneTTAudibleSince=Date.now();
+ if(muted){
+  if(previous===false&&Date.now()-frame._oneTTAudibleSince>=2000)frame.dataset.oneStartupSoundRepair='0';
+  delete frame._oneTTAudibleSince;
  }
+ const slide=frame.closest('.vslide');
  const expected=frame._oneTTMuteCommands?.get(muted);
- if(expected!==undefined){frame._oneTTMuteCommands.delete(muted);if(Date.now()<=expected)return;}
- // An initial muted notification can come from autoplay or preloading, not a tap.
- if(!remember||(muted&&previous!==false)||(!muted&&v17TikTokAutoplayMuted&&previous!==true))return;
- frame.dataset.oneUserMuted=muted?'1':'0';v17TikTokMutedChoice=muted;
- if(!muted)v17TikTokAutoplayMuted=false;
- try{localStorage.setItem('one_tiktok_sound_v3',muted?'1':'0');}catch{}
+ if(expected!==undefined)frame._oneTTMuteCommands.delete(muted);
+ // Only a change in the focused native controls after playback began can be a native volume choice.
+ if(document.activeElement===frame&&window.navigator?.userActivation?.isActive===true&&slide.dataset.ttTimeAdvanced==='1'&&previous===!muted&&!(expected!==undefined&&Date.now()<=expected)){
+  v17SaveTikTokMute(muted);
+ }else if(muted){
+  v17RepairTikTokStartupSound(slide);
+ }
  v17ApplySound(slide);
 }
 // Local, temporary evidence from the embedded player; never delete catalogue entries.
@@ -924,7 +928,7 @@ function v17PlayerUrl(x){
  if(x.p==='tiktok'){
    const tid=v17RawTikTokId(x);
    if(!/^\d{8,24}$/.test(tid) || x.tiktokPlayable===false) return '';
-   return `https://www.tiktok.com/player/v1/${encodeURIComponent(tid)}?autoplay=1&description=0&music_info=0&controls=1&progress_bar=1&play_button=1&volume_control=1&fullscreen_button=1&loop=1&rel=0&native_context_menu=1&muted=${v17TikTokAutoplayMuted||v17TikTokMutedChoice===true?'1':'0'}`;
+   return `https://www.tiktok.com/player/v1/${encodeURIComponent(tid)}?autoplay=1&description=0&music_info=0&controls=1&progress_bar=1&play_button=1&volume_control=1&fullscreen_button=1&loop=1&rel=0&native_context_menu=1&muted=${v17TikTokMutedChoice?'1':'0'}`;
  }
  if(x.p==='youtube' && x.videoId){
    document.querySelectorAll('.card .media.inline-playing').forEach(m=>{if(m!==media && m.dataset.provider!=='twitch'){m.classList.remove('inline-playing');m.querySelector('iframe')?.remove();}});
@@ -990,7 +994,7 @@ function v17TikTokNativePlayer(slide){
  const src=v17PlayerUrl(x);if(!src)return;
  const url=new URL(src);
  for(const key of ['controls','progress_bar','play_button','volume_control','fullscreen_button'])url.searchParams.set(key,'1');
- url.searchParams.set('autoplay','1');url.searchParams.set('muted',v17TikTokAutoplayMuted||v17TikTokMutedChoice?'1':'0');
+ url.searchParams.set('autoplay','1');url.searchParams.set('muted',v17TikTokMutedChoice?'1':'0');
  media.querySelectorAll('iframe').forEach(frame=>{v17SendTikTok(frame,'pause');frame.remove();});
  const frame=v17CreateTikTokFrame();
  frame.src=url.href;frame.title='Lecteur TikTok';frame.allow='autoplay *; encrypted-media; fullscreen; picture-in-picture';frame.allowFullscreen=true;
@@ -1004,7 +1008,7 @@ function v17TikTokNativePlayer(slide){
 }
 async function v17CopyTikTokDiagnostic(slide){
  const frame=slide?.querySelector('iframe'),url=frame?.src?new URL(frame.src):null;
- const report='ONE v259 — diagnostic TikTok\n'+JSON.stringify({video:v17RawTikTokId(v17ItemById(slide?.dataset.id)),browser:navigator.userAgent,sessionIsolee:frame?frame.credentialless===true:null,lecteur:frame?{pret:frame.dataset.oneReady==='1',iframeChargee:frame.dataset.oneLoaded==='1',lectureEnAttente:frame.dataset.onePlayPending==='1',enLecture:slide.dataset.ttPlaying==='1',tempsAvance:slide.dataset.ttTimeAdvanced==='1',pauseMemorisee:slide.dataset.oneUserPaused==='1',demarrageSansSon:v17TikTokAutoplayMuted,autoplayUrl:url?.searchParams.get('autoplay'),sourdineUrl:url?.searchParams.get('muted'),erreur:frame.dataset.onePreloadError||null}:null,events:window.oneTikTokDiagnostic||[]},null,2);
+ const report='ONE v259 — diagnostic TikTok\n'+JSON.stringify({video:v17RawTikTokId(v17ItemById(slide?.dataset.id)),browser:navigator.userAgent,sessionIsolee:frame?frame.credentialless===true:null,lecteur:frame?{pret:frame.dataset.oneReady==='1',iframeChargee:frame.dataset.oneLoaded==='1',lectureEnAttente:frame.dataset.onePlayPending==='1',enLecture:slide.dataset.ttPlaying==='1',tempsAvance:slide.dataset.ttTimeAdvanced==='1',pauseMemorisee:slide.dataset.oneUserPaused==='1',demarrageSansSon:v17TikTokMutedChoice,autoplayUrl:url?.searchParams.get('autoplay'),sourdineUrl:url?.searchParams.get('muted'),erreur:frame.dataset.onePreloadError||null}:null,events:window.oneTikTokDiagnostic||[]},null,2);
  try{await navigator.clipboard.writeText(report);toast('Diagnostic copié : colle-le dans notre conversation.');}
  catch{const panel=slide?.querySelector('.oneTikTokStatus')||document.querySelector('#settingsModal .sheet');if(!panel)return;let box=panel.querySelector('textarea');if(!box){box=document.createElement('textarea');box.readOnly=true;box.setAttribute('aria-label','Diagnostic TikTok à copier');box.style.cssText='width:100%;height:100px';panel.appendChild(box);}box.value=report;box.select();}
 }
@@ -1074,7 +1078,7 @@ function v17ApplySound(slide=document.querySelector('.vslide[data-active="1"]'))
  const feed=document.getElementById('vfeed');if(feed)feed.dataset.oneTikTokSound=x?.p==='tiktok'?'1':'0';
  if(panel)panel.style.display=x?.p==='twitch'?'none':'flex';
  if(full){full.style.display='block';full.title=x?.p==='twitch'?'Plein écran Twitch':'Plein écran';full.setAttribute('aria-label',full.title);}
- if(x?.p==='tiktok'){if(snd){const muted=v17TikTokAutoplayMuted||v17TikTokMutedChoice;snd.textContent=muted?'🔇 Activer le son':'🔊 Couper le son';snd.setAttribute('aria-label',muted?'Activer le son TikTok':'Couper le son TikTok');snd.setAttribute('aria-pressed',String(!muted));}if(vol)vol.style.display='none';if(lab)lab.textContent='';return;}else if(vol){vol.style.display='';}
+ if(x?.p==='tiktok'){if(snd){const muted=v17TikTokNeedsSound(slide);snd.textContent=muted?'🔇 Activer le son':'🔊 Couper le son';snd.setAttribute('aria-label',muted?'Activer le son TikTok':'Couper le son TikTok');snd.setAttribute('aria-pressed',String(!muted));}if(vol)vol.style.display='none';if(lab)lab.textContent='';return;}else if(vol){vol.style.display='';}
  if(x?.p==='twitch')return;
  if(snd)snd.textContent=v17Muted?'🔇 Activer':'🔊 Son';
  if(vol){vol.disabled=false;vol.value=String(v17Volume)}
@@ -1119,10 +1123,10 @@ function v1815StopAllPlayers(exceptSlide=null,preserveCardPlayers=false,keepTikT
 }
 function v1815TikTokSound(slide,enable=true){
  const f=slide?.querySelector('iframe');if(!f||slide.getAttribute('data-active')!=='1'||document.hidden||!document.getElementById('vfeed')?.classList.contains('show'))return;
- v17TikTokMutedChoice=!enable;v17TikTokAutoplayMuted=!enable;
- try{localStorage.setItem('one_tiktok_sound_v3',enable?'0':'1');}catch{}
+ v17SaveTikTokMute(!enable);
  if(enable){
   try{v1814RememberSoundGesture();}catch{}f.dataset.oneSoundAttempt='0';f.dataset.oneStartupSoundRepair='0';
+  if(f.dataset.onePreloadError==='3002')delete f.dataset.onePreloadError;
   if(!f.dataset.onePreloadError){
    v17RestoreTikTokSound(slide);
    if(slide.dataset.oneUserPaused!=='1'&&slide.dataset.ttPlaying!=='1'){f.dataset.onePlayPending='1';v17ResumeTikTokFrame(slide);}
@@ -1205,42 +1209,42 @@ function v17RestoreTikTokSound(slide){
  const frame=slide?.querySelector('iframe');
  if(!frame||frame.dataset.oneSoundAttempt==='1'||(frame.dataset.oneReady!=='1'&&slide.dataset.ttPlaying!=='1')||slide.getAttribute('data-active')!=='1'||document.hidden||!document.getElementById('vfeed')?.classList.contains('show')||slide.dataset.oneUserPaused==='1')return;
  frame.dataset.oneSoundAttempt='1';
- v17SendTikTok(frame,v17TikTokAutoplayMuted||v17TikTokMutedChoice?'mute':'unMute',undefined,true);
+ v17SendTikTok(frame,v17TikTokMutedChoice?'mute':'unMute',undefined,true);
 }
-function v17StartTikTokMuted(slide){
+function v17RetryTikTokPlayback(slide){
  const frame=slide?.querySelector('iframe');
  if(!frame?.isConnected||frame.dataset.oneAutoplayFallback==='1'||slide.getAttribute('data-active')!=='1'||document.hidden||!document.getElementById('vfeed')?.classList.contains('show')||slide.dataset.oneUserPaused==='1'||slide.dataset.ttTimeAdvanced==='1'||(frame.dataset.onePreloadError&&!['1','3002'].includes(frame.dataset.onePreloadError)))return false;
- // A denied audible start is not a broken video. Try the same player once muted.
+ // Retry a stalled start once using the user's volume choice.
  clearTimeout(frame._oneTTAutoTimer);frame.dataset.oneAutoplayFallback='1';
- frame.dataset.oneSoundAttempt='1';frame.dataset.oneStartupSoundRepair='1';frame.dataset.onePlayPending='0';
+ frame.dataset.oneSoundAttempt='1';frame.dataset.onePlayPending='0';
  frame._oneTTMuteCommands?.delete(false);delete frame.dataset.onePreloadError;
- v17TikTokAutoplayMuted=true;v17SendTikTok(frame,'mute');v17SendTikTok(frame,'play',undefined,true);v17ApplySound(slide);
+ v17SendTikTok(frame,v17TikTokMutedChoice?'mute':'unMute',undefined,true);v17SendTikTok(frame,'play',undefined,true);v17ApplySound(slide);
  slide.querySelector('.oneTikTokStatus')?.remove();v121ArmTikTokVisualWatch(slide);
- oneTTTrace('reprise automatique sans son',slide,frame,{lecteurPret:frame.dataset.oneReady==='1',iframeChargee:frame.dataset.oneLoaded==='1'});return true;
+ oneTTTrace('relance avec le son choisi',slide,frame,{lecteurPret:frame.dataset.oneReady==='1',iframeChargee:frame.dataset.oneLoaded==='1'});return true;
 }
 function v17WatchTikTokAutoplay(slide,frame){
  // A loaded reader can accept commands before its ready notification arrives.
  const loadedPending=frame.dataset.oneLoaded==='1'&&frame.dataset.oneReady!=='1'&&frame.dataset.onePlayPending==='1';
- function recoverMuted(){
+ function retryPlayback(){
   // The reader supplied a duration at zero. Give the stalled-reader retry the current audio choice.
   if(window.ONETikTokPreload&&frame._oneTTDurationAtZero&&frame._oneTTLastTime===0)return;
-  if(v17StartTikTokMuted(slide)&&frame.dataset.oneReady!=='1')frame.dataset.onePlayPending='1';
+  if(v17RetryTikTokPlayback(slide)&&frame.dataset.oneReady!=='1')frame.dataset.onePlayPending='1';
  }
  clearTimeout(frame._oneTTAutoTimer);
  frame._oneTTAutoTimer=setTimeout(()=>{
   if(slide.querySelector('iframe')===frame&&slide.dataset.ttPlaying!=='1'&&slide.dataset.ttState!=='3'){
    const awaitingReady=frame.dataset.oneReady!=='1'&&frame.dataset.onePlayPending==='1';
    // A command sent before the SDK is ready may be ignored. Keep the ready path armed.
-   if(loadedPending&&awaitingReady&&!v17TikTokAutoplayMuted&&!v17TikTokMutedChoice){
+   if(loadedPending&&awaitingReady&&!v17TikTokMutedChoice){
     if(document.hidden||slide.getAttribute('data-active')!=='1'||!document.getElementById('vfeed')?.classList.contains('show')||slide.dataset.oneUserPaused==='1'||frame.dataset.onePreloadError)return;
     v17SendTikTok(frame,'unMute',undefined,true);v17SendTikTok(frame,'play',undefined,true);
-    // A late ready event takes over. Otherwise keep a single silent recovery for a stalled start.
+    // A late ready event takes over. Otherwise keep a single retry for a stalled start.
     frame._oneTTAutoTimer=setTimeout(()=>{
-     if(slide.querySelector('iframe')===frame&&slide.dataset.ttPlaying!=='1'&&slide.dataset.ttState!=='3')recoverMuted();
+     if(slide.querySelector('iframe')===frame&&slide.dataset.ttPlaying!=='1'&&slide.dataset.ttState!=='3')retryPlayback();
     },1100);
     return;
    }
-   recoverMuted();
+   retryPlayback();
   }
  },loadedPending?100:1200);
 }
@@ -1370,7 +1374,7 @@ function v121ArmTikTokVisualWatch(slide){
   if(remaining>0){
    if(awaitingDocument&&frame.dataset.onePlayPending==='1'&&!frame.dataset.oneLoaded&&!frame.dataset.oneReady&&!frame.dataset.onePreloadError&&!slide.dataset.ttState&&frame._oneTTLastTime==null){
     // The command listener can exist while another resource still holds up the iframe load event.
-    v17SendTikTok(frame,v17TikTokAutoplayMuted||v17TikTokMutedChoice?'mute':'unMute',undefined,true);
+    v17SendTikTok(frame,v17TikTokMutedChoice?'mute':'unMute',undefined,true);
     v17SendTikTok(frame,'play',undefined,true);
    }
    awaitingDocument=false;slide._ttVisualTimer=setTimeout(check,remaining);return;
@@ -1402,7 +1406,7 @@ window.addEventListener('message',e=>{
  }
  if(d.type==='onPlayerReady'||d.type==='onPlayerError'||d.type==='onError'||d.type==='onStateChange')oneTTTrace(d.type,slide,frame,{etat:typeof d.value==='number'?d.value:null,errorCode:d.value?.errorCode??null,errorType:d.value?.errorType??null});
  if(d.type==='onPlayerReady'){
-  slide.dataset.ttReady='1';frame.dataset.oneReady='1';delete frame.dataset.onePreloadError;v17ResumeTikTokFrame(slide);
+  slide.dataset.ttReady='1';frame.dataset.oneReady='1';if(frame.dataset.onePreloadError!=='3002')delete frame.dataset.onePreloadError;v17ResumeTikTokFrame(slide);
   if(frame.dataset.oneManual==='1')return;
   v17SendTikTok(frame,'play');
  }
@@ -1439,7 +1443,8 @@ window.addEventListener('message',e=>{
     if(slide.dataset.ttVisualReady!=='1'||frame.dataset.onePreloadError||slide.querySelector('.oneTikTokStatus')){
      v17TikTokAutoSkips=0;v17TikTokUnavailableUntil.delete(v17RawTikTokId(v17ItemById(slide.dataset.id)));
      slide.dataset.ttTimeAdvanced='1';frame.dataset.oneHadPicture='1';delete frame.dataset.onePreloadError;
-     v121RevealTikTokFrame(slide);
+     v121RevealTikTokFrame(slide);v17ApplySound(slide);
+     if(frame._oneTTResumeNeighbors){delete frame._oneTTResumeNeighbors;v120PrewarmAround(slide);}
     }
     v121ArmTikTokVisualWatch(slide);
    }
@@ -1447,10 +1452,12 @@ window.addEventListener('message',e=>{
  }
  if(d.type==='onPlayerError'||d.type==='onError'){
   const code=Number(d.value?.errorCode??d.value);
-  if(code===3002&&v17StartTikTokMuted(slide))return;
+  if(code===3002){frame.dataset.oneReady='1';frame._oneTTResumeNeighbors=true;}
+  if(code===3002&&v17TikTokMutedChoice&&v17RetryTikTokPlayback(slide))return;
   frame.dataset.onePlayPending='0';
   frame.dataset.onePreloadError=String(code);
   v17TikTokFallback(slide,code===1001?'invalid':code===3002?'autoplay':'network');
+  if(code===3002)v17ApplySound(slide);
  }
 });
 function v17SetupObserver(){
@@ -1554,9 +1561,9 @@ window.playInFeed=(id,source)=>{
    document.querySelectorAll('.card .media.inline-playing[data-provider="tiktok"]').forEach(m=>{if(m!==media){m.classList.remove('inline-playing');m.querySelector('iframe')?.remove();}});
    media.classList.add('inline-playing'); media.dataset.provider='tiktok';
    let f=media.querySelector('iframe');
-   if(!f){f=v17CreateTikTokFrame();const ttMute=v1814SoundAllowed()?'0':'1';f.src=`https://www.tiktok.com/player/v1/${encodeURIComponent(tid)}?autoplay=1&description=0&music_info=0&controls=0&progress_bar=0&play_button=0&volume_control=0&fullscreen_button=0&loop=1&muted=${ttMute}`;f.title=`TikTok ${v17Escape(x.creator)}`;f.allow='autoplay *; encrypted-media; fullscreen';f.allowFullscreen=true;f.setAttribute('playsinline','');f.onload=()=>{v17SendTikTok(f,'play');if(v1814SoundAllowed())v17SendTikTok(f,'unMute');setTimeout(()=>{v17SendTikTok(f,'play');if(v1814SoundAllowed())v17SendTikTok(f,'unMute')},250);setTimeout(()=>{v17SendTikTok(f,'play');if(v1814SoundAllowed())v17SendTikTok(f,'unMute')},900)};media.appendChild(f);}
-   else{v17SendTikTok(f,'play');if(v1814SoundAllowed())v17SendTikTok(f,'unMute');}
-   toast(v1814SoundAllowed()?'TikTok lecture auto + son 🔊':'TikTok lecture auto'); return;
+   if(!f){f=v17CreateTikTokFrame();const ttMute=v17TikTokMutedChoice?'1':'0';f.src=`https://www.tiktok.com/player/v1/${encodeURIComponent(tid)}?autoplay=1&description=0&music_info=0&controls=0&progress_bar=0&play_button=0&volume_control=0&fullscreen_button=0&loop=1&muted=${ttMute}`;f.title=`TikTok ${v17Escape(x.creator)}`;f.allow='autoplay *; encrypted-media; fullscreen';f.allowFullscreen=true;f.setAttribute('playsinline','');f.onload=()=>{v17SendTikTok(f,'play');v17SendTikTok(f,v17TikTokMutedChoice?'mute':'unMute');setTimeout(()=>{v17SendTikTok(f,'play');v17SendTikTok(f,v17TikTokMutedChoice?'mute':'unMute')},250);setTimeout(()=>{v17SendTikTok(f,'play');v17SendTikTok(f,v17TikTokMutedChoice?'mute':'unMute')},900)};media.appendChild(f);}
+   else{v17SendTikTok(f,'play');v17SendTikTok(f,v17TikTokMutedChoice?'mute':'unMute');}
+   toast(!v17TikTokMutedChoice?'TikTok lecture auto + son 🔊':'TikTok lecture auto'); return;
  }
  openItem(id);
 };
@@ -2506,7 +2513,7 @@ if ('serviceWorker' in navigator) { window.addEventListener('load', ()=>{ naviga
 // V18.46 TRUSTED STORES: native audio for TikTok/Twitch, clearer IA shopping cards
 const vSoundBtn=document.getElementById('vSound');
 const vVolumeInput=document.getElementById('vVolume');
-if(vSoundBtn)vSoundBtn.onclick=()=>{const slide=document.querySelector('.vslide[data-active="1"]'),x=v17ItemById(slide?.dataset.id);if(x?.p==='tiktok'){v1815TikTokSound(slide,v17TikTokAutoplayMuted||v17TikTokMutedChoice);return;}if(x?.p==='twitch')return;if(v17Muted){v1813UserEnableSound()}else{v17Muted=true;localStorage.setItem('one_v17_muted','1');v17ApplySound();toast('Son coupé 🔇')}};
+if(vSoundBtn)vSoundBtn.onclick=()=>{const slide=document.querySelector('.vslide[data-active="1"]'),x=v17ItemById(slide?.dataset.id);if(x?.p==='tiktok'){v1815TikTokSound(slide,v17TikTokNeedsSound(slide));return;}if(x?.p==='twitch')return;if(v17Muted){v1813UserEnableSound()}else{v17Muted=true;localStorage.setItem('one_v17_muted','1');v17ApplySound();toast('Son coupé 🔇')}};
 if(vVolumeInput){vVolumeInput.value=String(v17Volume);vVolumeInput.oninput=()=>{v17Volume=Number(vVolumeInput.value);v17Muted=v17Volume===0;localStorage.setItem('one_v17_volume',String(v17Volume));localStorage.setItem('one_v17_muted',v17Muted?'1':'0');v17ApplySound();};}
 document.getElementById('vFullscreen')?.addEventListener('click',v17ToggleFullscreen);
 document.addEventListener('fullscreenchange',v17SyncFullscreenButton);
