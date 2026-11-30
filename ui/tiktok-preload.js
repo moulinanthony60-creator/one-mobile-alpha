@@ -10,7 +10,7 @@
   const doc=host.document,attempted=new WeakSet(),upgradedFor=new WeakMap();
   const scroller=doc.getElementById('vfeedScroller');
   let warming=null,waitingForReady=null,timer=null,stopped=false;
-  let resumeTimer=null,resumeFrame=null;
+  let resumeTimer=null,resumeFrame=null,resumePhase='',retried=false;
   let approaching=null,gestureTimer=null,touch=null,lastScroll=scroller?.scrollTop??0;
   const active=()=>doc.querySelector('.vslide[data-platform="tiktok"][data-active="1"]');
   function finish(keepReady=false,keepRequest=false){
@@ -165,18 +165,37 @@
    host.oneTTTrace?.('amorce préchargement',target,candidate);
   }
   function resetResume(){
-   host.clearTimeout(resumeTimer);resumeTimer=null;resumeFrame=null;
+   host.clearTimeout(resumeTimer);resumeTimer=null;resumeFrame=null;resumePhase='';retried=false;
   }
-  function watchFirstMotion(slide,frame,data){
-   if(frame.dataset.oneWarm!=='1'||frame===resumeFrame||data.type!=='onStateChange'||Number(data.value)!==1||slide.dataset.ttTimeAdvanced==='1')return;
-   resetResume();resumeFrame=frame;
-   // Some resumed embeds acknowledge play with a static frame. Retry once if their clock stays still.
-   let baseline=frame._oneTTLastTime;
+  function canRecover(slide,frame){
+   if(slide.dataset.ttTimeAdvanced==='1'||slide.dataset.oneUserPaused==='1'||slide.dataset.ttState==='2'||
+    doc.hidden||!frame.isConnected||frame.dataset.onePreloadError||active()!==slide||
+    slide.querySelector('iframe')!==frame||!doc.getElementById('vfeed')?.classList.contains('show'))return false;
+   const panel=slide.querySelector('.oneTikTokStatus');
+   return !panel||panel.dataset.reason==='slow';
+  }
+  function watchFirstMotion(slide,frame){
+   if(frame!==resumeFrame){resetResume();resumeFrame=frame;}
+   if(!canRecover(slide,frame)){host.clearTimeout(resumeTimer);resumeTimer=null;resumePhase='';return;}
+   const state=slide.dataset.ttState;
+   const metadata=frame._oneTTDurationAtZero&&frame._oneTTLastTime===0;
+   const phase=state==='1'?'playing':state==='3'?'buffering':metadata?'metadata':'';
+   if(!phase||retried||phase===resumePhase)return;
+   resumePhase=phase;host.clearTimeout(resumeTimer);
+   const delay=phase==='playing'?500:3500;
+   let baseline=frame._oneTTLastTime??0;
    resumeTimer=host.setTimeout(function check(){
-    if(!frame.isConnected||active()!==slide||slide.querySelector('iframe')!==frame||doc.hidden||!doc.getElementById('vfeed')?.classList.contains('show')||slide.dataset.oneUserPaused==='1'||frame.dataset.onePreloadError||slide.dataset.ttState!=='1'||slide.dataset.ttTimeAdvanced==='1')return;
-    if(frame._oneTTLastTime!==baseline){baseline=frame._oneTTLastTime;resumeTimer=host.setTimeout(check,500);return;}
+    if(!canRecover(slide,frame))return;
+    const time=frame._oneTTLastTime??0;
+    if(time>baseline){baseline=time;resumeTimer=host.setTimeout(check,delay);return;}
+    retried=true;
+    host.oneTTTrace?.('relance sans progression initiale',slide,frame,{etat:phase});
     host.v17SendTikTok(frame,'play',undefined,true);
-   },500);
+    // Keep the selected clip and its audio choice. Offer the normal retry if it stays stuck.
+    resumeTimer=host.setTimeout(()=>{
+     if(canRecover(slide,frame)&&(frame._oneTTLastTime??0)<=time&&!slide.querySelector('.oneTikTokStatus'))host.v17TikTokFallback(slide,'slow');
+    },4500);
+   },delay);
   }
   function message(event){
    const data=event.data;
@@ -187,7 +206,7 @@
    if(resumeFrame&&resumeFrame.closest('.vslide')!==active())resetResume();
    if(slide.getAttribute('data-active')==='1'){
     if(frame===warming)finish();
-    watchFirstMotion(slide,frame,data);
+    watchFirstMotion(slide,frame);
    }
    if(frame===warming){
     const time=data.value?.currentTime??data.value;
@@ -213,6 +232,8 @@
   const gestures={scroll:onScroll,touchstart:touchStart,touchmove:touchMove,touchend:touchEnd,touchcancel:cancel};
   for(const [type,handler] of Object.entries(gestures))scroller?.addEventListener(type,handler,{passive:true});
   host.addEventListener('message',message);doc.addEventListener('visibilitychange',visibility);host.addEventListener('pagehide',suspend);
+  const initial=active(),initialFrame=initial?.querySelector('iframe');
+  if(initialFrame)watchFirstMotion(initial,initialFrame);
   pump();
   return {createNext,stop(){
    stopped=true;suspend();
