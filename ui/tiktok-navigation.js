@@ -24,6 +24,10 @@
   function warm(slide,autoplayMuted=false){
    const active=doc.querySelector('.vslide[data-active="1"]');
    if(recovery||!surrounding(active).includes(slide))return;
+   if(!autoplayMuted&&!slide.querySelector('iframe')&&slide===host.v17NextPlayableSlide(active,1)){
+    const next=host.ONETikTokPreload?.createNext?.(active,slide,preload);
+    if(next)return next;
+   }
    return preload.call(this,slide,autoplayMuted);
   }
   function resetClocks(){clocks=new WeakMap();}

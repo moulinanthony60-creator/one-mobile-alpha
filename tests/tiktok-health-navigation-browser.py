@@ -85,7 +85,10 @@ with sync_playwright() as p:
     for background in [f for f in page.frames if '/player/v1/' in f.url and not f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2])]:
         background.wait_for_function('window.commands')
         # A previous active video may have played; after parking it must be paused.
-        assert background.evaluate('commands.slice(-2)')==['mute','pause']
+        if background.frame_element().get_attribute('data-one-warming')=='1':
+            assert background.evaluate("!commands.includes('unMute')")
+        else:
+            assert background.evaluate('commands.slice(-2)')==['mute','pause']
     # A real TikTok-origin playback error must not trigger automatic navigation.
     frame = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2]))
     assert frame.evaluate('window.credentialless') is False
@@ -113,7 +116,7 @@ with sync_playwright() as p:
     # Real cross-origin messages warm only one existing muted neighbour at a time.
     page.wait_for_function("slides[4].querySelector('iframe')?.dataset.oneWarming==='1'")
     warm = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[4]))
-    warm.wait_for_function("commands.includes('play')")
+    warm.wait_for_function("new URL(location.href).searchParams.get('autoplay')==='1' || commands.includes('play')")
     assert 'unMute' not in warm.evaluate('commands')
     warm.evaluate("parent.postMessage({'x-tiktok-player':true,type:'onCurrentTime',value:{currentTime:.1}},'*')")
     page.wait_for_function("slides[4].querySelector('iframe')?.dataset.oneWarm==='1'")

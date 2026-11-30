@@ -881,15 +881,35 @@ test('fast swipes, a hidden tab, and data saver keep speculative playback bounde
   r.warming.stop();
  }
 });
+test('first forward swipe retains the original muted autoplay request even before either API is ready',()=>{
+ const r=recoverySetup();r.context.ONETikTokPreload=preload.install(r.context);
+ const [current,next,second]=r.slides;r.context.v17ActivateSlide(current);
+ const f=r.frame(next);
+ assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');assert.equal(new URL(f.src).searchParams.get('muted'),'1');
+ assert.equal(new URL(r.frame(second).src).searchParams.get('autoplay'),'0');
+ assert.equal(f.dataset.oneWarming,'1');assert.equal(current.dataset.ttTimeAdvanced,'0');
+ r.context.v17StepSlide(current,1);r.message(f,'onPlayerReady');r.tick(4100);
+ assert.equal(r.frame(next),f);assert.equal(f.srcWrites,1);
+ assert(f.messages.some(m=>m.data.type==='play'));assert(!f.messages.some(m=>m.data.type==='pause'));
+ r.context.ONETikTokPreload.stop();
+});
+test('data saver leaves the next autoplay disabled from its first request',()=>{
+ const r=recoverySetup();r.context.navigator={connection:{saveData:true}};
+ r.context.ONETikTokPreload=preload.install(r.context);r.context.v17ActivateSlide(r.slides[0]);
+ const f=r.frame(r.slides[1]);r.message(f,'onPlayerReady');r.playing(r.frame(r.slides[0]));
+ assert.equal(new URL(f.src).searchParams.get('autoplay'),'0');assert(!f.messages.some(m=>m.data.type==='play'));
+ r.context.ONETikTokPreload.stop();
+});
 function preloadSetup(){
  const r=recoverySetup();r.warming=preload.install(r.context);r.context.v17ActivateSlide(r.slides[2]);
  for(const i of [1,3,4])r.message(r.frame(r.slides[i]),'onPlayerReady');
  return r;
 }
-test('neighbours decode in muted serial order only after the visible video advances',()=>{
+test('the next video decodes immediately while the other neighbours wait for visible progress',()=>{
  const r=preloadSetup(),a=r.frame(r.slides[2]),next=r.frame(r.slides[3]),second=r.frame(r.slides[4]),previous=r.frame(r.slides[1]);
  r.message(a,'onPlayerReady');r.message(a,'onStateChange',1);
- assert(![next,second,previous].some(f=>f.messages.some(m=>m.data.type==='play')));
+ assert.equal(next.dataset.oneWarming,'1');
+ assert(![second,previous].some(f=>f.messages.some(m=>m.data.type==='play')));
  r.playing(a);assert.equal(next.dataset.oneWarming,'1');
  assert(!second.messages.some(m=>m.data.type==='play'));assert(!previous.messages.some(m=>m.data.type==='play'));
  r.message(next,'onStateChange',1);assert.equal(next.messages.at(-1).data.type,'mute');
