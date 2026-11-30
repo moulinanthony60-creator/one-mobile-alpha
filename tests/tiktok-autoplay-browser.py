@@ -40,6 +40,11 @@ addEventListener('load',()=>{
 '''.replace('IDS',json.dumps(ids))
 # Exercise the production ONE button binding, not a stand-in for its sound command.
 button_binding=next(line for line in html.splitlines() if line.startswith('if(vSoundBtn)vSoundBtn.onclick='))
+clean_start=html.index('<style id="oneTikTokCleanPlayback">')
+startup_style=html[clean_start:html.index('</style>',clean_start)+8]
+tap_start=html.index(' function attachTikTokPlaybackControls()')
+tap_function=html[tap_start:html.index(' const observer=new MutationObserver',tap_start)]
+fixture += startup_style+'<script>'+tap_function+'</script>'
 fixture += '<script>'+setup+'</script><script>'+player+'</script><script>const vSoundBtn=document.getElementById("vSound");'+button_binding+'</script><script src="/ui/tiktok-availability.js"></script>'
 embedded = '''<video controls playsinline loop src="data:video/webm;base64,CLIP"></video><script>
 const video=document.querySelector('video');const wantsAutoplay=new URL(location.href).searchParams.get('autoplay')==='1';const buffered=BUFFERED;video.muted=new URL(location.href).searchParams.get('muted')==='1';video.autoplay=wantsAutoplay&&!buffered;
@@ -79,7 +84,7 @@ with sync_playwright() as p:
             url=request.request.url
             if url.split('?')[0]=='https://one.test/':
                 geometry='<style>#vfeedScroller{height:600px;overflow-y:auto}.vslide,.vslideMedia{height:100%}</style>' if scenario=='no_api' else ''
-                request.fulfill(status=200,content_type='text/html',body=geometry+fixture)
+                request.fulfill(status=200,content_type='text/html; charset=utf-8',body=geometry+fixture)
             elif url.startswith('https://one.test/ui/'):
                 request.fulfill(status=200,content_type='text/javascript',body=(ROOT/'ui'/url.split('/ui/')[1].split('?')[0]).read_bytes())
             elif url.startswith('https://www.tiktok.com/player/v1/'):
@@ -108,10 +113,16 @@ with sync_playwright() as p:
         if scenario in ('entry_sound','buffered_sound'):
             page.get_by_role('button',name='Ouvrir TikTok',exact=True).click()
         if scenario=='buffered_sound':
+            inspect("attachTikTokPlaybackControls();window.startAction=slides[0].querySelector('.oneTapPlayback')")
+            style="getComputedStyle(startAction,'::after')"
+            assert inspect(style+".visibility")=='hidden'
+            wait(style+".visibility==='visible' && "+style+".content.includes('Lancer la vidéo') && slides[0].dataset.ttTimeAdvanced==='0'")
             # N is buffering for 2.3 s. N+1 must already have decoded and parked.
             wait("slides[1].querySelector('iframe')?.dataset.oneWarm==='1' && slides[0].dataset.ttTimeAdvanced==='0'")
             assert inspect("fixtureReports['"+ids[1]+"']?.muted") is True
         wait("slides[0].dataset.ttTimeAdvanced==='1' && fixtureReports['"+ids[0]+"']?.time>.4")
+        if scenario=='buffered_sound':
+            assert inspect(style+".content") in ('none','normal')
         first=inspect("fixtureReports['"+ids[0]+"']")
         # Use the no-gesture protocol read here too: a visibility helper can activate the document.
         assert inspect("(()=>{const b=document.getElementById('vSound');return b.getClientRects().length>0 && getComputedStyle(b).visibility==='visible';})()") is True

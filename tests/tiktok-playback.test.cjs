@@ -142,6 +142,12 @@ test('startup keeps the poster across the old timeout, readiness and a stationar
   r.message(f,'onStateChange',1);r.message(f,'onCurrentTime',{currentTime:0});r.tick(3000);r.message(f,'onCurrentTime',{currentTime:0});assert.equal(f.style.opacity,'0');assert.equal(s.dataset.ttVisualReady,'0');
   r.playing(f);assert.equal(s.dataset.ttVisualReady,'1');
 });
+test('the startup action requests playback from the ready reader in the tap gesture',()=>{
+ const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);r.context.attachTikTokPlaybackControls();
+ const f=r.frame(s);r.message(f,'onPlayerReady');const count=f.messages.length;
+ s.querySelector('.oneTapPlayback').onclick({preventDefault(){},stopPropagation(){}});
+ assert.equal(f.messages.length,count+1);assert.equal(f.messages.at(-1).data.type,'play');assert.equal(r.frame(s),f);
+});
 test('a video loading longer than 4.5 seconds is retained and can recover after timeout',()=>{
   const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);
   r.tick(4501);assert.equal(r.frame(s),f);assert.equal(r.status(s),null);
