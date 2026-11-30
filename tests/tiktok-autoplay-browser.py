@@ -58,7 +58,7 @@ addEventListener('message',event=>{
  if(type==='mute')video.muted=true;
  if(type==='unMute')video.muted=false;
  if(type==='pause')video.pause();
- if(type==='play'&&window.fixtureStallOnce){window.fixtureStallOnce=false;send('onStateChange',1);report();return;}
+ if(type==='play'&&window.fixtureStallOnce&&commands.includes('pause')){window.fixtureStallOnce=false;send('onStateChange',1);report();return;}
  if(type==='play'){const start=()=>video.play().catch(error=>{refusals.push(error.name);send('onPlayerError',{errorCode:3002,errorType:'AUTOPLAY_ERROR'});report();});if(buffered){send('onStateChange',3);setTimeout(start,2300);}else start();}
 });
 if(apiEnabled)send('onPlayerReady');
@@ -78,7 +78,8 @@ with sync_playwright() as p:
         def route(request):
             url=request.request.url
             if url.split('?')[0]=='https://one.test/':
-                request.fulfill(status=200,content_type='text/html',body=fixture)
+                geometry='<style>#vfeedScroller{height:600px;overflow-y:auto}.vslide,.vslideMedia{height:100%}</style>' if scenario=='no_api' else ''
+                request.fulfill(status=200,content_type='text/html',body=geometry+fixture)
             elif url.startswith('https://one.test/ui/'):
                 request.fulfill(status=200,content_type='text/javascript',body=(ROOT/'ui'/url.split('/ui/')[1].split('?')[0]).read_bytes())
             elif url.startswith('https://www.tiktok.com/player/v1/'):
@@ -138,6 +139,7 @@ with sync_playwright() as p:
             wait(f"slides[{i}].querySelector('iframe')?.dataset.{'oneWarm' if missing_ready else 'oneReady'}==='1'")
             if missing_ready:
                 wait(f"fixtureReports['{ids[i]}']?.muted===true && fixtureReports['{ids[i]}'].time>0")
+            preload_plays=inspect(f"(fixtureReports['{ids[i]}']?.commands || []).filter(c=>c==='play').length")
             inspect(f"window.kept=slides[{i}].querySelector('iframe');v17StepSlide(slides[{i-1}],1)")
             wait(f"slides[{i}].dataset.ttTimeAdvanced==='1' && fixtureReports['{ids[i]}']?.time>.4 && !fixtureReports['{ids[i]}'].paused")
             assert inspect(f"slides[{i}].querySelector('iframe')===kept") is True
@@ -147,7 +149,7 @@ with sync_playwright() as p:
             if missing_ready:
                 assert inspect(f"slides[{i}].querySelector('iframe').dataset.oneReady==='1'") is True
                 assert inspect(f"new URL(slides[{i}].querySelector('iframe').src).searchParams.get('autoplay')")=='1'
-                assert report['commands'].count('play')==(2 if scenario=='stalled_resume' and i==1 else 1)
+                assert report['commands'].count('play')-preload_plays==(2 if scenario=='stalled_resume' and i==1 else 1)
             assert inspect('navigator.userActivation.hasBeenActive') is wants_audio
         if wants_audio:
             page.get_by_role('button',name='Couper le son TikTok',exact=True).click()

@@ -850,7 +850,8 @@ test('an inert next preview decodes muted, parks, then resumes the same reader o
  assert.equal(new URL(warm.src).searchParams.get('autoplay'),'1');
  assert.equal(new URL(warm.src).searchParams.get('muted'),'1');
  assert.equal(new URL(r.frame(second).src).searchParams.get('autoplay'),'0');
- warm.onload();r.message(warm,'onPlayerReady');
+ warm.onload();r.message(warm,'onPlayerReady');r.message(warm,'onPlayerReady');
+ assert.equal(warm.messages.filter(m=>m.data.type==='play').length,1);
  assert(!warm.messages.some(m=>['unMute','pause'].includes(m.data.type)));
  r.message(warm,'onCurrentTime',{currentTime:.14});assert.equal(warm.dataset.oneWarm,'1');
  assert.equal(warm.messages.at(-1).data.type,'pause');

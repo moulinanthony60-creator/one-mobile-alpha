@@ -9,13 +9,13 @@
  function install(host){
   const doc=host.document,attempted=new WeakSet(),upgradedFor=new WeakMap();
   const scroller=doc.getElementById('vfeedScroller');
-  let warming=null,timer=null,stopped=false;
+  let warming=null,waitingForReady=null,timer=null,stopped=false;
   let resumeTimer=null,resumeFrame=null;
   let approaching=null,gestureTimer=null,touch=null,lastScroll=scroller?.scrollTop??0;
   const active=()=>doc.querySelector('.vslide[data-platform="tiktok"][data-active="1"]');
   function finish(keepReady=false){
    host.clearTimeout(timer);timer=null;
-   const frame=warming;warming=null;if(!frame)return;
+   const frame=warming;warming=null;waitingForReady=null;if(!frame)return;
    delete frame.dataset.oneWarming;
    // A swipe may promote this very frame. Never pause it after promotion.
    if(frame.isConnected&&frame.closest('.vslide')?.getAttribute('data-active')!=='1'){
@@ -97,6 +97,9 @@
    attempted.add(frame);warming=frame;frame.dataset.oneWarming='1';
    host.v17SendTikTok(frame,'mute');
    if(timeout)limitPlayback(timeout);
+   playMutedPreview(frame);
+  }
+  function playMutedPreview(frame){
    try{frame.contentWindow.postMessage({'x-tiktok-player':true,type:'play'},ORIGIN);}
    catch{finish();}
   }
@@ -114,7 +117,7 @@
    const preview=create(next,true);
    if(!preview)return;
    if(upgraded)upgraded.add(next);else upgradedFor.set(frame,new WeakSet([next]));
-   attempted.add(preview);warming=preview;
+   attempted.add(preview);warming=preview;waitingForReady=preview;
    preview.dataset.oneMutedPreview='1';preview.dataset.oneWarming='1';
    // Give an outstanding document request time to finish without restarting it at the swipe.
    timer=host.setTimeout(()=>{
@@ -179,7 +182,12 @@
    }
    if(frame===warming){
     const time=data.value?.currentTime??data.value;
-    if(data.type==='onMute'&&data.value===false){host.v17SendTikTok(frame,'mute');clearApproach();finish();}
+    if(data.type==='onPlayerReady'&&frame===waitingForReady){
+     waitingForReady=null;
+     // Mobile browsers may defer declarative autoplay for an offscreen iframe.
+     const current=active();
+     if(current&&canPreview(current,current.querySelector('iframe'))&&host.v17TikTokNeighbors(current).includes(slide))playMutedPreview(frame);
+    }else if(data.type==='onMute'&&data.value===false){host.v17SendTikTok(frame,'mute');clearApproach();finish();}
     else if(data.type==='onCurrentTime'&&typeof time==='number'&&Number.isFinite(time)&&time>.025){
      if(frame.dataset.oneWarm!=='1'){
       frame.dataset.oneWarm='1';
