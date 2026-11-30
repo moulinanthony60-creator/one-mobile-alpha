@@ -59,8 +59,8 @@ function setup(count=3,soundPreference,legacyPreference){
     feed.appendChild(slide);slides.push(slide);items.set(slide.dataset.id,{id:slide.dataset.id,p:'tiktok',tiktokId:id,creator:'Test',tiktokPlayable:true});
   }
   let clock=0,seq=0;const timers=new Map(),listeners=new Map(),opened=[],storage=new Map();
-  if(soundPreference!==undefined)storage.set('one_tiktok_sound_v3',soundPreference);
-  if(legacyPreference!==undefined)storage.set('one_tiktok_sound_v2',legacyPreference);
+  if(soundPreference!==undefined)storage.set('one_tiktok_sound_v4',soundPreference);
+  if(legacyPreference!==undefined)storage.set('one_tiktok_sound_v3',legacyPreference);
   const context={document,URL,console,performance:{now:()=>clock},Date:{now:()=>clock},location:{origin:'https://one.test',href:'https://one.test/',hostname:'one.test'},
     v17ActiveId:'',v17Muted:true,v17Volume:50,v17TwitchPlayers:{},localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},
     v17ItemById:id=>items.get(String(id)),platformName:p=>p,v1814NativeMuted:()=>true,v1814SoundAllowed:()=>true,v1814RememberSoundGesture(){},
@@ -89,9 +89,9 @@ test('opening the feed requests audio even with deferred activation and respects
  }
 });
 test('the ONE sound control unmutes the active native player and carries sound to the next',()=>{
- const r=setup();r.context.v17ActivateSlide(r.slides[0]);const first=r.frame(r.slides[0]);r.message(first,'onPlayerReady');r.playing(first);
+ const r=setup(3,'1');r.context.v17ActivateSlide(r.slides[0]);const first=r.frame(r.slides[0]);r.message(first,'onPlayerReady');r.playing(first);
  r.context.v1815TikTokSound(r.slides[0],true);assert.deepEqual(first.messages.map(m=>m.data.type),['mute','play','unMute']);
- assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');const next=r.frame(r.slides[1]);r.message(next,'onPlayerReady');
+ assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');const next=r.frame(r.slides[1]);r.message(next,'onPlayerReady');
  r.context.v17ActivateSlide(r.slides[1]);assert.equal(r.frame(r.slides[1]),next);
  assert.deepEqual(next.messages.slice(-2).map(m=>m.data.type),['unMute','play']);assert.equal(first.srcWrites,1);
 });
@@ -103,7 +103,7 @@ test('an explicit sound choice during loading is applied once when the player be
 test('the ONE mute control preserves silence on the following video and return',()=>{
  const r=setup();r.context.v17ActivateSlide(r.slides[0]);const first=r.frame(r.slides[0]);r.message(first,'onPlayerReady');r.playing(first);
  r.context.v1815TikTokSound(r.slides[0],true);r.context.v1815TikTokSound(r.slides[0],false);const unmuted=first.messages.filter(m=>m.data.type==='unMute').length;
- assert.equal(r.storage.get('one_tiktok_sound_v3'),'1');r.context.v17ActivateSlide(r.slides[1]);const next=r.frame(r.slides[1]);r.message(next,'onPlayerReady');
+ assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');r.context.v17ActivateSlide(r.slides[1]);const next=r.frame(r.slides[1]);r.message(next,'onPlayerReady');
  assert.equal(new URL(next.src).searchParams.get('muted'),'1');assert.deepEqual(next.messages.map(m=>m.data.type),['mute','play']);
  r.context.v17ActivateSlide(r.slides[0]);assert.equal(r.frame(r.slides[0]),first);assert.equal(first.messages.filter(m=>m.data.type==='unMute').length,unmuted);
 });
@@ -118,11 +118,11 @@ test('hidden and background sound controls cannot change the active preference',
  for(const hidden of [false,true]){
   const r=setup();r.context.v17ActivateSlide(r.slides[0]);r.document.hidden=hidden;
   const s=r.slides[hidden?0:1],f=r.frame(s),count=f.messages.length;r.context.v1815TikTokSound(s,true);assert.equal(f.messages.length,count);
-  r.document.hidden=false;r.context.v17ActivateSlide(r.slides[2]);assert.equal(new URL(r.frame(r.slides[2]).src).searchParams.get('muted'),'1');
+  r.document.hidden=false;r.context.v17ActivateSlide(r.slides[2]);assert.equal(new URL(r.frame(r.slides[2]).src).searchParams.get('muted'),'0');
  }
 });
 test('an initial unmuted notification cannot undo muted autoplay in a new visit',()=>{
- const r=setup(4,'0');r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
+ const r=setup(4,'1');r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
  r.message(f,'onMute',false);r.message(f,'onPlayerReady');r.playing(f);
  assert.equal(new URL(f.src).searchParams.get('muted'),'1');
  assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
@@ -133,12 +133,12 @@ test('an initial unmuted notification cannot undo muted autoplay in a new visit'
 test('startup keeps the poster across the old timeout, readiness and a stationary clock',()=>{
   const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);r.tick(1000);
   assert.equal(r.document.querySelectorAll('iframe').length,3);
-  assert.equal(new URL(f.src).searchParams.get('muted'),'1');assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');
+  assert.equal(new URL(f.src).searchParams.get('muted'),'0');assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');
   for(const key of ['controls','play_button','progress_bar','volume_control','fullscreen_button'])assert.equal(new URL(f.src).searchParams.get(key),'1');
   assert.equal(f.style.opacity,'0');assert.equal(s.querySelector('img').style.opacity,'1');assert.equal(s.dataset.ttNativeInput,'0');
   r.tick(500);assert.equal(f.style.opacity,'0');assert.equal(f.style.pointerEvents,'none');assert.equal(s.querySelector('img').style.opacity,'1');
   assert.equal(s.dataset.ttManual,'1');assert.equal(s.dataset.ttControlsReady,'0');assert.equal(s.dataset.ttNativeInput,'0');assert.equal(s.dataset.ttVisualReady,'0');
-  r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
+  r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);
   r.message(f,'onStateChange',1);r.message(f,'onCurrentTime',{currentTime:0});r.tick(3000);r.message(f,'onCurrentTime',{currentTime:0});assert.equal(f.style.opacity,'0');assert.equal(s.dataset.ttVisualReady,'0');
   r.playing(f);assert.equal(s.dataset.ttVisualReady,'1');
 });
@@ -161,7 +161,7 @@ test('a video loading longer than 4.5 seconds is retained and can recover after 
   r.playing(f);assert.equal(r.status(s),null);assert.equal(f.style.opacity,'1');
 });
 test('autoplay refusal tries the same player once muted and retains native controls',()=>{
-  const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const old=r.frame(s);
+  const r=setup(3,'1'),s=r.slides[0];r.context.v17ActivateSlide(s);const old=r.frame(s);
   r.message(old,'onPlayerError',{errorCode:3002,errorType:'AUTOPLAY_ERROR'});const f=r.frame(s);
   assert.equal(f,old);assert.equal(f.dataset.oneManual,'1');assert.equal(new URL(f.src).searchParams.get('controls'),'1');
   assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');assert.equal(f.style.opacity,'0');
@@ -171,7 +171,7 @@ test('autoplay refusal tries the same player once muted and retains native contr
   r.playing(f);assert.equal(r.status(s),null);
 });
 test('a loaded active player starts once without inventing a ready event',()=>{
- const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);f.onload();
+ const r=setup(3,'1'),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);f.onload();
  r.tick(99);assert.equal(f.messages.length,0);r.tick(1);
  assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
  assert.notEqual(f.dataset.oneReady,'1');assert.equal(s.dataset.ttTimeAdvanced,'0');
@@ -197,7 +197,7 @@ test('a loaded audible reader receives play early while a delayed API can still 
  }
 });
 test('a late ready notification still resumes if the load-time command was ignored',()=>{
- const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);f.onload();r.tick(1200);
+ const r=setup(3,'1'),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);f.onload();r.tick(1200);
  assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);assert.equal(f.dataset.onePlayPending,'1');
  r.message(f,'onPlayerReady');assert.equal(f.messages.filter(m=>m.data.type==='play').length,2);
  assert.equal(f.dataset.onePlayPending,'0');r.playing(f);r.tick(5000);
@@ -210,7 +210,7 @@ test('a preload without a command API becomes an autoplay active frame exactly o
   assert.equal(old.messages.filter(m=>m.data.type==='play').length,0);
   r.context.v17ActivateSlide(s);const f=r.frame(s);
   assert.notEqual(f,old);assert.equal(old.isConnected,false);assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');
-  assert.equal(new URL(f.src).searchParams.get('muted'),'1');assert.equal(f.srcWrites,1);
+  assert.equal(new URL(f.src).searchParams.get('muted'),'0');assert.equal(f.srcWrites,1);
   r.context.v17ActivateSlide(s);assert.equal(r.frame(s),f);r.message(old,'onPlayerReady');assert.notEqual(f.dataset.oneReady,'1');
   r.message(f,'onPlayerReady');r.playing(f);r.tick(3000);
   assert.equal(r.frame(s),f);assert.equal(s.dataset.ttTimeAdvanced,'1');assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);
@@ -228,7 +228,7 @@ test('load fallback respects user pause, hidden state, replacement, departure an
  }
 });
 test('explicit native retry can start a loaded player without ready',()=>{
- const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);r.context.v17TikTokNativePlayer(s);
+ const r=setup(3,'1'),s=r.slides[0];r.context.v17ActivateSlide(s);r.context.v17TikTokNativePlayer(s);
  const f=r.frame(s);f.dataset.onePlayPending='1';f.onload();r.tick(1200);
  assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);assert.equal(r.frame(s),f);
  assert.notEqual(f.dataset.oneReady,'1');assert.equal(f.srcWrites,1);
@@ -242,27 +242,27 @@ test('an explicit new player does not inherit the buffering state of the previou
  const r=withNativeSound(setup()),s=r.slides[0];r.message(r.frame(s),'onStateChange',3);r.context.v17TikTokNativePlayer(s);
  const f=r.frame(s);f.dataset.onePlayPending='1';f.onload();r.tick(100);
  assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);r.tick(1100);
- assert.deepEqual(f.messages.slice(-2).map(m=>m.data.type),['mute','play']);assert.notEqual(f.dataset.oneReady,'1');
+ assert.deepEqual(f.messages.slice(-2).map(m=>m.data.type),['unMute','play']);assert.notEqual(f.dataset.oneReady,'1');
 });
-test('a typed autoplay denial still falls back once even after a buffering state',()=>{
+test('a typed autoplay denial retains the audio choice and waits for a gesture even after a buffering state',()=>{
  const r=withNativeSound(setup()),s=r.slides[0],f=r.frame(s);r.message(f,'onPlayerReady');r.message(f,'onStateChange',3);
- r.message(f,'onPlayerError',{errorCode:3002});assert.deepEqual(f.messages.slice(-2).map(m=>m.data.type),['mute','play']);
- r.tick(3000);assert.equal(f.messages.filter(m=>m.data.type==='play').length,2);assert.equal(f.srcWrites,1);
+ r.message(f,'onPlayerError',{errorCode:3002});assert.deepEqual(f.messages.slice(-2).map(m=>m.data.type),['unMute','play']);
+ r.tick(3000);assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);assert.equal(f.srcWrites,1);
 });
 test('a ready player which silently refuses to start gets one muted attempt',()=>{
- const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);r.message(f,'onPlayerReady');
+ const r=setup(3,'1'),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);r.message(f,'onPlayerReady');
  r.tick(1199);assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);r.tick(1);
  assert.deepEqual(f.messages.slice(-2).map(m=>m.data.type),['mute','play']);assert.equal(f.srcWrites,1);
  r.message(f,'onMute',true);r.playing(f);assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,0);
- assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');r.tick(3000);
+ assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');r.tick(3000);
  assert.equal(f.messages.filter(m=>m.data.type==='play').length,2);
 });
-test('muted autoplay carries to the next video without overwriting the desired sound',()=>{
+test('autoplay refusal never silences the next video',()=>{
  const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);
  r.message(f,'onPlayerError',{errorCode:3002});r.playing(f);
  const next=r.frame(r.slides[1]);r.message(next,'onPlayerReady');r.context.v17ActivateSlide(r.slides[1]);
- assert.deepEqual(next.messages.slice(-2).map(m=>m.data.type),['mute','play']);
- assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+ assert.deepEqual(next.messages.slice(-2).map(m=>m.data.type),['unMute','play']);
+ assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
  // An explicit unmute in the native player restores the desired audible mode.
  r.message(next,'onMute',true);r.message(next,'onMute',false);
  r.context.v17ActivateSlide(r.slides[2]);const third=r.frame(r.slides[2]);r.message(third,'onPlayerReady');
@@ -320,7 +320,7 @@ test('returning to a failed player reloads it without restoring stale errors or 
   r.context.v17ActivateSlide(r.slides[1]);r.context.v17ActivateSlide(s);const f=r.frame(s);
   assert.notEqual(f,old);assert.equal(r.status(s),null);assert.equal(s.dataset.oneUserPaused,undefined);
   assert.equal(r.document.querySelectorAll('iframe').length,3);r.message(f,'onPlayerReady');
-  assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);assert.equal(s.dataset.ttManual,'1');assert.equal(f.style.opacity,'0');r.playing(f);assert.equal(f.style.opacity,'1');
+  assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);assert.equal(s.dataset.ttManual,'1');assert.equal(f.style.opacity,'0');r.playing(f);assert.equal(f.style.opacity,'1');
 });
 test('readiness and playing notifications keep the poster until playback advances',()=>{
   for(const event of ['onPlayerReady','onStateChange']){
@@ -433,7 +433,7 @@ test('returning to the previous healthy video retains the player and restores it
   const r=setup(6),s=r.slides[2];r.context.v17ActivateSlide(s);const f=r.frame(s);
   r.message(f,'onPlayerReady');r.playing(f);r.message(f,'onMute',true);r.message(f,'onMute',false);
   r.context.v17ActivateSlide(r.slides[3]);assert.equal(r.frame(s),f);assert.equal(f.dataset.onePreload,'1');
-  r.message(f,'onMute',true);assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  r.message(f,'onMute',true);assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
   r.context.v17ActivateSlide(s);r.message(f,'onMute',false);r.playing(f);
   assert.equal(r.frame(s),f);assert.equal(f.srcWrites,1);assert.deepEqual(f.messages.slice(-2).map(m=>m.data.type),['unMute','play']);
 });
@@ -441,7 +441,7 @@ test('enabling native sound carries to the next preloaded video exactly once',()
   const r=setup(6),s=r.slides[0];r.context.v17ActivateSlide(s);const first=r.frame(s),next=r.frame(r.slides[1]);
   r.message(next,'onPlayerReady');r.message(next,'onMute',true);
   r.playing(first);r.message(first,'onMute',true);r.message(first,'onMute',false);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
   r.context.v17ActivateSlide(r.slides[1]);r.message(next,'onMute',false);r.playing(next);
   r.message(next,'onCurrentTime',{currentTime:1});
   assert.equal(next.messages.filter(m=>m.data.type==='unMute').length,1);
@@ -453,7 +453,7 @@ test('preload mute notifications cannot replace the chosen sound preference',()=
   r.playing(first);r.message(first,'onMute',true);r.message(first,'onMute',false);
   r.message(next,'onPlayerReady');r.context.v17ActivateSlide(r.slides[1]);
   r.message(next,'onMute',true);r.message(first,'onMute',true);r.message(first,'onMute',false);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
   r.playing(next);assert.deepEqual(next.messages.slice(-3).map(m=>m.data.type),['unMute','play','unMute']);
 });
 test('a deliberate native mute carries forward and overrides an older unmuted player',()=>{
@@ -461,33 +461,34 @@ test('a deliberate native mute carries forward and overrides an older unmuted pl
   r.playing(first);r.message(first,'onMute',true);r.message(first,'onMute',false);
   const next=r.frame(r.slides[1]);r.message(next,'onPlayerReady');r.message(next,'onMute',true);
   r.context.v17ActivateSlide(r.slides[1]);r.playing(next);r.message(next,'onMute',false);
-  r.message(next,'onMute',true);assert.equal(r.storage.get('one_tiktok_sound_v3'),'1');
+  r.document.activeElement=next;r.context.navigator={userActivation:{isActive:true}};r.tick(2100);
+  r.message(next,'onMute',true);assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');
   const unmuteCount=first.messages.filter(m=>m.data.type==='unMute').length;
   r.context.v17ActivateSlide(r.slides[0]);r.playing(first);
   assert.deepEqual(first.messages.slice(-2).map(m=>m.data.type),['mute','play']);
   assert.equal(first.messages.filter(m=>m.data.type==='unMute').length,unmuteCount);
   assert.equal(new URL(r.context.v17PlayerUrl(r.items.get(r.slides[5].dataset.id))).searchParams.get('muted'),'1');
 });
-test('saved audio preferences cannot force sound before a native choice in the new visit',()=>{
+test('saved audio preferences apply on the first frame of a new visit',()=>{
   for(const pref of ['0','1',undefined]){
     const r=setup(3,pref);r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
     r.message(f,'onPlayerReady');r.message(f,'onMute',true);r.playing(f);
-    assert.equal(new URL(f.src).searchParams.get('muted'),'1');
-    assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,0);
-    assert.equal(r.storage.get('one_tiktok_sound_v3'),pref??'0');
+    assert.equal(new URL(f.src).searchParams.get('muted'),pref??'0');
+    assert.equal(f.messages.some(m=>m.data.type==='unMute'),pref!=='1');
+    assert.equal(r.storage.get('one_tiktok_sound_v4'),pref??'0');
   }
 });
-test('native sound chosen before the first picture survives the next slide',()=>{
+test('early player volume notifications cannot store a mute',()=>{
   const r=setup(3);r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
-  r.message(f,'onMute',true);r.message(f,'onMute',false);assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
-  r.message(f,'onMute',true);assert.equal(r.storage.get('one_tiktok_sound_v3'),'1');
-  r.playing(f);assert(!f.messages.some(m=>m.data.type==='unMute'));
+  r.message(f,'onMute',true);r.message(f,'onMute',false);assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
+  r.message(f,'onMute',true);assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
+  r.playing(f);assert(f.messages.some(m=>m.data.type==='unMute'));
 });
 test('malformed or foreign sound notifications and blocked storage do not break playback',()=>{
   const r=setup(3);r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
   r.message(f,'onMute',false,'https://untrusted.test');
   for(const value of ['false',0,null,{}])r.message(f,'onMute',value);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
   r.context.localStorage.setItem=()=>{throw Error('Storage denied');};
   r.message(f,'onMute',true);r.message(f,'onMute',false);r.playing(f);assert.equal(f.messages.at(-1).data.type,'unMute');
 });
@@ -502,7 +503,7 @@ test('refreshing the sound controls cannot mute TikTok using another platform pr
   const r=setup(3,'0');r.context.v1814SoundAllowed=()=>false;
   r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);r.playing(f);r.message(f,'onMute',false);
   const count=f.messages.length;r.context.v17ApplySound(r.slides[0]);
-  assert.equal(f.messages.length,count);assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(f.messages.length,count);assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
 });
 test('after native unmute: a ready preload restores sound before play without any clock or playing event',()=>{
   const r=withNativeSound(setup(4,'0'));r.context.v17ActivateSlide(r.slides[0]);const s=r.slides[1],f=r.frame(s);
@@ -513,10 +514,10 @@ test('after native unmute: a ready preload restores sound before play without an
   r.message(f,'onPlayerReady');f.onload();r.playing(f);
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,1);
 });
-test('a fresh active player requests muted playback on ready despite an old audible preference',()=>{
+test('a fresh active player requests audible playback on ready for a saved audible choice',()=>{
   const r=setup(3,'0');r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
   assert.equal(f.messages.length,0);r.message(f,'onPlayerReady');
-  assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
+  assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);
   assert.equal(r.slides[0].dataset.ttTimeAdvanced,'0');
 });
 test('after native unmute: promotion before ready restores sound before play at the first ready notification',()=>{
@@ -534,8 +535,21 @@ test('immediate restoration respects deliberate mute, background visibility and 
 });
 test('a missing ready event falls back to playing state without waiting for time progress',()=>{
   const r=setup(3,'0');r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
-  r.message(f,'onStateChange',1);assert.deepEqual(f.messages.map(m=>m.data.type),['mute']);
+  r.message(f,'onStateChange',1);assert.deepEqual(f.messages.map(m=>m.data.type),['unMute']);
   assert.equal(r.slides[0].dataset.ttTimeAdvanced,'0');
+});
+test('a provider mute after playback and an autoplay denial never silence the next slide',()=>{
+ const r=setup(24);r.context.v17ActivateSlide(r.slides[0]);
+ for(const slide of r.slides){
+  r.context.v17ActivateSlide(slide);const f=r.frame(slide),start=f.messages.length;
+  r.message(f,'onPlayerReady');r.playing(f);r.message(f,'onMute',false);
+  r.message(f,'onMute',true);r.message(f,'onMute',true);
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
+  assert(!f.messages.slice(start).some(m=>m.data.type==='mute'));
+  assert.equal(f.messages.at(-1).data.type,'unMute');
+  r.message(f,'onPlayerError',{errorCode:3002});
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
+ }
 });
 test('after native unmute: recorded TikTok startup sequence cannot persist its automatic remute as a user choice',()=>{
   // Live Chromium trace: unMute acknowledged, playing, then TikTok mutes on visibility.
@@ -548,10 +562,10 @@ test('after native unmute: recorded TikTok startup sequence cannot persist its a
   assert.equal(f.messages.at(-1).data.type,'unMute');
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,2);
   assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
   r.message(f,'onMute',false);r.message(f,'onCurrentTime',{currentTime:0});r.message(f,'onCurrentTime',{currentTime:.5});
   r.message(f,'onMute',true);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'1','A later native mute is a real preference');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0','Unsolicited mute cannot change the preference');
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,2);
 });
 test('after native unmute: startup audio repair is bounded and inactive players cannot trigger it',()=>{
@@ -559,7 +573,7 @@ test('after native unmute: startup audio repair is bounded and inactive players 
   r.message(f,'onPlayerReady');r.message(f,'onMute',false);r.message(f,'onStateChange',1);
   r.message(f,'onMute',true);r.message(f,'onMute',true);r.message(f,'onMute',true);
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,2);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
   r.context.v17ActivateSlide(r.slides[1]);r.message(f,'onMute',true);
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,2);
 });
@@ -567,25 +581,25 @@ test('legacy preferences potentially overwritten by autoplay are reset once, lat
   for(const legacy of ['0','1']){
     const r=setup(3,undefined,legacy);r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
     r.message(f,'onPlayerReady');
-    assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
-    assert.equal(f.messages.filter(m=>['unMute','mute'].includes(m.data.type)).at(-1).data.type,'mute');
+    assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
+    assert.equal(f.messages.filter(m=>['unMute','mute'].includes(m.data.type)).at(-1).data.type,'unMute');
   }
   const r=setup(3,'1','0');r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
   r.message(f,'onPlayerReady');assert.equal(f.messages.filter(m=>['unMute','mute'].includes(m.data.type)).at(-1).data.type,'mute');
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'1');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');
 });
 test('a deliberately muted startup does not trigger audio repair',()=>{
   const r=setup(3,'1');r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
   r.message(f,'onPlayerReady');r.message(f,'onStateChange',1);r.message(f,'onMute',true);
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,0);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'1');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');
 });
 test('after native unmute: an autoplay error stops startup audio repair without overwriting the sound preference',()=>{
   const r=withNativeSound(setup(3,'0'));r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
   r.message(f,'onPlayerReady');r.message(f,'onMute',false);r.message(f,'onStateChange',1);
   r.message(f,'onPlayerError',{errorCode:3002});r.message(f,'onMute',true);
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,1);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
 });
 test('rapid forward/backward navigation stays bounded and leaving the feed releases every preload',()=>{
   const r=setup(8);
@@ -734,10 +748,10 @@ test('rebuilding the automatic feed excludes unavailable videos and explains an 
 });
 
 
-test('first visit starts silently without any stored preference or automatic unmute',()=>{
+test('first visit requests sound on the active reader and keeps its neighbours silent',()=>{
   const r=setup(3);r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
   r.message(f,'onPlayerReady');
-  assert.equal(f.messages.filter(m=>['unMute','mute'].includes(m.data.type)).at(-1)?.data.type,'mute');
+  assert.equal(f.messages.filter(m=>['unMute','mute'].includes(m.data.type)).at(-1)?.data.type,'unMute');
   assert.equal(r.slides[0].dataset.ttTimeAdvanced,'0');
   for(const s of r.slides.slice(1))assert(!r.frame(s)?.messages.some(m=>m.data.type==='unMute'));
 });
@@ -745,19 +759,19 @@ test('after native unmute: cold-start automatic mute before playing cannot overw
   const r=withNativeSound(setup(3,'0'));r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
   r.message(f,'onPlayerReady');r.message(f,'onMute',false);
   r.message(f,'onMute',true);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,1,'Wait for playback before the one startup repair');
   r.message(f,'onStateChange',1);
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,2);
   r.message(f,'onMute',false);r.message(f,'onCurrentTime',{currentTime:0});r.message(f,'onCurrentTime',{currentTime:.5});
   r.message(f,'onMute',true);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'1','Later native mute remains a user choice');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0','Unsolicited mute cannot change the preference');
 });
 test('after native unmute: cold-start audio recovery does not override a player error',()=>{
   const r=withNativeSound(setup(3,'0'));r.context.v17ActivateSlide(r.slides[0]);const f=r.frame(r.slides[0]);
   r.message(f,'onPlayerReady');r.message(f,'onMute',false);
   r.message(f,'onPlayerError',{errorCode:3002});r.message(f,'onMute',true);r.message(f,'onStateChange',1);
-  assert.equal(r.storage.get('one_tiktok_sound_v3'),'0');
+  assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,1);
 });
 
@@ -860,7 +874,7 @@ test('vertical swipes on the video advance one item and preserve mute; sideways 
  swipe(2,-490,300);assert.equal(r.slides[3].dataset.active,'1');assert.equal(r.scrolls.length,1,'a full second swipe completes the interrupted snap');
  r.context.v17ActivateSlide(active);active.offsetTop=0;
  swipe(6,-90);assert.equal(r.slides[3].dataset.active,'1');assert.equal(r.scrolls.length,2);
- assert.equal(r.storage.get('one_tiktok_sound_v3'),'1');
+ assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');
  assert.equal(new URL(r.frame(r.slides[3]).src).searchParams.get('muted'),'1');
 });
 test('ten swipes through sixty videos reset only the ten readers outside the sliding window',()=>{
@@ -1165,19 +1179,19 @@ test('phone replay: legacy abort then INVALID_VIDEO keeps the next ready players
  assert.equal(r.frame(r.slides[0]),null);assert.equal(r.frame(r.slides[1]),next);assert.equal(r.frame(r.slides[2]),second);
  assert.equal(r.scrolls.length,0);assert.equal(r.created.length,3);
  r.context.v17StepSlide(r.slides[0],1);assert.equal(r.frame(r.slides[1]),next);
- assert.deepEqual(next.messages.slice(-2).map(m=>m.data.type),['mute','play']);
+ assert.deepEqual(next.messages.slice(-2).map(m=>m.data.type),['unMute','play']);
  // Swipe again before two seconds of viewing: preloading still works.
  r.context.v17StepSlide(r.slides[1],1);assert.equal(r.frame(r.slides[2]),second);
  assert.equal(second.srcWrites,1);assert.equal(r.document.querySelectorAll('iframe').length,4);
- assert.deepEqual(second.messages.slice(-2).map(m=>m.data.type),['mute','play']);
+ assert.deepEqual(second.messages.slice(-2).map(m=>m.data.type),['unMute','play']);
 });
 test('the first activation starts one active player with paused two-ahead and one-behind preloads',()=>{
  const r=recoverySetup();r.context.v17ActivateSlide(r.slides[2]);
  const f=r.frame(r.slides[2]);assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');
- assert.equal(new URL(f.src).searchParams.get('muted'),'1');assert.equal(f.srcWrites,1);
+ assert.equal(new URL(f.src).searchParams.get('muted'),'0');assert.equal(f.srcWrites,1);
  assert.equal(r.document.querySelectorAll('iframe').length,4);assert.equal(r.created.length,4);
  for(const i of [1,3,4]){const bg=r.frame(r.slides[i]);assert(bg);assert.equal(new URL(bg.src).searchParams.get('autoplay'),'0');assert.equal(new URL(bg.src).searchParams.get('muted'),'1');r.message(bg,'onPlayerReady');assert.deepEqual(bg.messages.map(m=>m.data.type),['mute','pause']);}
- r.message(f,'onPlayerReady');r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
+ r.message(f,'onPlayerReady');r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);
 });
 test('a playback failure releases background frames without reloading or leaving the active one',()=>{
  const r=recoverySetup();const s=r.slides[2];r.context.v17ActivateSlide(s);const f=r.frame(s),created=r.created.length;
@@ -1194,7 +1208,7 @@ test('explicit retry creates one active frame and requests sound then playback o
  const click=()=>button.onclick({stopPropagation(){}});const before=r.created.length;click();f=r.frame(s);
  assert.equal(r.created.length,before+1);assert.equal(r.document.querySelectorAll('iframe').length,1);
  assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');r.message(f,'onPlayerReady');r.message(f,'onPlayerReady');
- assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);click();assert.equal(r.created.length,before+1);
+ assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);click();assert.equal(r.created.length,before+1);
 });
 test('visible active time progression restores preloading without waiting for telemetry or two seconds',()=>{
  const r=recoverySetup();const s=r.slides[2];r.context.v17ActivateSlide(s);const f=r.frame(s);
@@ -1219,7 +1233,7 @@ test('single-player retry respects a deliberately saved mute before requesting p
  const r=recoverySetup('1'),s=r.slides[2];r.context.v17ActivateSlide(s);
  r.message(r.frame(s),'onPlayerError',{errorCode:3001});r.button(s,'Réessayer').onclick({stopPropagation(){}});
  const f=r.frame(s);r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
- assert.equal(r.storage.get('one_tiktok_sound_v3'),'1');
+ assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');
 });
 
 test('installing after an open feed retains the bounded window and active player',()=>{
@@ -1252,7 +1266,7 @@ test('TikTok uses standard browser sessions for active players, neighbours and e
  assert(r.document.querySelectorAll('iframe').every(frame=>frame.credentiallessAtNavigation===false));
  r.message(f,'onPlayerError',{errorCode:3001});r.button(s,'Réessayer').onclick({stopPropagation(){}});f=r.frame(s);
  assert.equal(f.credentiallessAtNavigation,false);assert.equal(f.srcWrites,1);assert.equal(r.document.querySelectorAll('iframe').length,1);
- r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
+ r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);
 });
 test('unsupported browsers keep their normal player and other providers do not receive TikTok session isolation',()=>{
  const legacy=recoverySetup();legacy.context.v17ActivateSlide(legacy.slides[0]);assert(!('credentialless' in legacy.frame(legacy.slides[0])));
