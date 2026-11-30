@@ -81,10 +81,10 @@ function withNativeSound(r){
  r.message(frame,'onMute',true);r.message(frame,'onMute',false);return r;
 }
 
-test('only a current opening gesture can request audible autoplay, respecting a deliberate mute',()=>{
- for(const [active,pref,wantsSound]of [[false,'0',false],[true,'0',true],[true,'1',false]]){
+test('opening the feed requests audio even with deferred activation and respects a deliberate mute',()=>{
+ for(const [active,pref,wantsSound]of [[false,'0',true],[true,'0',true],[true,'1',false]]){
   const r=setup(3,pref);r.context.navigator={userActivation:{isActive:active}};
-  assert.equal(r.context.v17TikTokSoundGesture(),wantsSound);
+  r.context.v17BeginTikTokAudio();
   r.context.v17ActivateSlide(r.slides[0]);assert.equal(new URL(r.frame(r.slides[0]).src).searchParams.get('muted'),wantsSound?'0':'1');
  }
 });
@@ -178,6 +178,17 @@ test('a loaded active player starts once without inventing a ready event',()=>{
  assert.equal(f.srcWrites,1);r.tick(3000);assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);
  r.playing(f);assert.equal(s.dataset.ttTimeAdvanced,'1');assert.equal(r.status(s),null);
 });
+test('a loaded audible reader receives play early while a delayed API can still acknowledge or retry',()=>{
+ for(const playsEarly of [true,false]){
+  const r=setup(),s=r.slides[0];r.context.v17BeginTikTokAudio();r.context.v17ActivateSlide(s);
+  const f=r.frame(s);f.onload();r.tick(100);
+  assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);
+  if(playsEarly)r.playing(f);
+  r.tick(900);r.message(f,'onPlayerReady');
+  assert.equal(f.messages.filter(m=>m.data.type==='play').length,playsEarly?1:2);
+  assert(!f.messages.some(m=>m.data.type==='mute'));assert.equal(f.srcWrites,1);
+ }
+});
 test('a late ready notification still resumes if the load-time command was ignored',()=>{
  const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);f.onload();r.tick(1200);
  assert.equal(f.messages.filter(m=>m.data.type==='play').length,1);assert.equal(f.dataset.onePlayPending,'1');
@@ -222,8 +233,9 @@ test('normal buffering does not convert an authorized audible start into muted p
 });
 test('an explicit new player does not inherit the buffering state of the previous frame',()=>{
  const r=withNativeSound(setup()),s=r.slides[0];r.message(r.frame(s),'onStateChange',3);r.context.v17TikTokNativePlayer(s);
- const f=r.frame(s);f.dataset.onePlayPending='1';f.onload();r.tick(1200);
- assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);assert.notEqual(f.dataset.oneReady,'1');
+ const f=r.frame(s);f.dataset.onePlayPending='1';f.onload();r.tick(100);
+ assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);r.tick(1100);
+ assert.deepEqual(f.messages.slice(-2).map(m=>m.data.type),['mute','play']);assert.notEqual(f.dataset.oneReady,'1');
 });
 test('a typed autoplay denial still falls back once even after a buffering state',()=>{
  const r=withNativeSound(setup()),s=r.slides[0],f=r.frame(s);r.message(f,'onPlayerReady');r.message(f,'onStateChange',3);
@@ -837,7 +849,10 @@ test('vertical swipes on the video advance one item and preserve mute; sideways 
  };
  swipe(120,-35);assert.equal(active.dataset.active,'1');assert.equal(r.scrolls.length,0);
  swipe(2,-110,84);assert.equal(active.dataset.active,'1');assert.equal(r.scrolls.length,0,'native snap finishes without a second scroll request');
- swipe(6,-90);assert.equal(r.slides[3].dataset.active,'1');assert.equal(r.scrolls.length,1);
+ r.root.clientHeight=800;active.offsetTop=140;
+ swipe(2,-490,300);assert.equal(r.slides[3].dataset.active,'1');assert.equal(r.scrolls.length,1,'a full second swipe completes the interrupted snap');
+ r.context.v17ActivateSlide(active);active.offsetTop=0;
+ swipe(6,-90);assert.equal(r.slides[3].dataset.active,'1');assert.equal(r.scrolls.length,2);
  assert.equal(r.storage.get('one_tiktok_sound_v3'),'1');
  assert.equal(new URL(r.frame(r.slides[3]).src).searchParams.get('muted'),'1');
 });
@@ -871,7 +886,7 @@ function unresponsivePreview(){
 }
 test('an inert next preview decodes muted, parks, then resumes the same reader on swipe',()=>{
  const {r,active,next,second,original}=unresponsivePreview();
- r.context.navigator={userActivation:{isActive:true}};r.context.v17TikTokSoundGesture();
+ r.context.navigator={userActivation:{isActive:true}};r.context.v17BeginTikTokAudio();
  r.playing(r.frame(active));const warm=r.frame(next);
  assert.notEqual(warm,original);assert.equal(original.isConnected,false);
  assert.equal(new URL(warm.src).searchParams.get('autoplay'),'1');
@@ -958,6 +973,18 @@ test('first forward swipe retains the original muted autoplay request even befor
  r.context.v17StepSlide(current,1);r.message(f,'onPlayerReady');r.tick(4100);
  assert.equal(r.frame(next),f);assert.equal(f.srcWrites,1);
  assert(f.messages.some(m=>m.data.type==='play'));assert(!f.messages.some(m=>m.data.type==='pause'));
+ r.context.ONETikTokPreload.stop();
+});
+test('a swipe toward the ready neighbour keeps the second document request in flight',()=>{
+ const r=recoverySetup();r.context.ONETikTokPreload=preload.install(r.context);
+ const [s,next,second]=r.slides;r.context.v17ActivateSlide(s);r.playing(r.frame(s));
+ const f=r.frame(next);r.message(f,'onPlayerReady');r.message(f,'onCurrentTime',{currentTime:.2});
+ const pending=r.frame(second);assert(pending);assert.notEqual(pending.dataset.oneReady,'1');
+ r.root.handlers.touchstart({touches:[{clientX:0,clientY:160}]});
+ r.root.handlers.touchmove({touches:[{clientX:0,clientY:130}]});
+ assert.equal(r.frame(second),pending);r.context.v17StepSlide(s,1);
+ r.message(pending,'onPlayerReady');r.playing(f);r.message(pending,'onCurrentTime',{currentTime:.2});
+ assert.equal(pending.dataset.oneWarm,'1');assert.equal(r.frame(second),pending);
  r.context.ONETikTokPreload.stop();
 });
 test('data saver leaves the next autoplay disabled from its first request',()=>{

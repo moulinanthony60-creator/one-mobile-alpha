@@ -851,8 +851,7 @@ function v17Escape(s){return String(s||'').replace(/[&<>\"]/g,c=>({'&':'&amp;','
 function v17RawTikTokId(x){return String(x?.tiktokId||x?.id||'').replace(/^tt_(?:ext_)?/,'')}
 // Keep the native player's sound choice across slides, separate from preload muting.
 let v17TikTokMutedChoice=false;
-// Start silently, like the working standard-player test. A native unmute can
-// enable sound for this visit; an old saved preference cannot grant autoplay.
+// Opening the feed requests the saved sound choice; a denied start falls back to muted playback.
 let v17TikTokAutoplayMuted=true;
 try{
  const saved=localStorage.getItem('one_tiktok_sound_v3');
@@ -862,10 +861,8 @@ try{
   localStorage.setItem('one_tiktok_sound_v3','0');
  }
 }catch{}
-function v17TikTokSoundGesture(){
- // A remembered preference alone is not a browser gesture. Opening the feed by tap is.
- if(typeof navigator==='undefined'||navigator.userActivation?.isActive!==true||v17TikTokMutedChoice)return false;
- v17TikTokAutoplayMuted=false;return true;
+function v17BeginTikTokAudio(){
+ v17TikTokAutoplayMuted=v17TikTokMutedChoice;
 }
 function v17RepairTikTokStartupSound(slide){
  const frame=slide?.querySelector('iframe');
@@ -1222,16 +1219,25 @@ function v17StartTikTokMuted(slide){
  oneTTTrace('reprise automatique sans son',slide,frame,{lecteurPret:frame.dataset.oneReady==='1',iframeChargee:frame.dataset.oneLoaded==='1'});return true;
 }
 function v17WatchTikTokAutoplay(slide,frame){
- // A loaded muted reader can already accept play before its ready notification arrives.
- const awaitingMutedReader=frame.dataset.oneLoaded==='1'&&frame.dataset.oneReady!=='1'&&frame.dataset.onePlayPending==='1'&&(v17TikTokAutoplayMuted||v17TikTokMutedChoice);
+ // A loaded reader can accept commands before its ready notification arrives.
+ const loadedPending=frame.dataset.oneLoaded==='1'&&frame.dataset.oneReady!=='1'&&frame.dataset.onePlayPending==='1';
  clearTimeout(frame._oneTTAutoTimer);
  frame._oneTTAutoTimer=setTimeout(()=>{
   if(slide.querySelector('iframe')===frame&&slide.dataset.ttPlaying!=='1'&&slide.dataset.ttState!=='3'){
    const awaitingReady=frame.dataset.oneReady!=='1'&&frame.dataset.onePlayPending==='1';
    // A command sent before the SDK is ready may be ignored. Keep the ready path armed.
+   if(loadedPending&&awaitingReady&&!v17TikTokAutoplayMuted&&!v17TikTokMutedChoice){
+    if(document.hidden||slide.getAttribute('data-active')!=='1'||!document.getElementById('vfeed')?.classList.contains('show')||slide.dataset.oneUserPaused==='1'||frame.dataset.onePreloadError)return;
+    v17SendTikTok(frame,'unMute',undefined,true);v17SendTikTok(frame,'play',undefined,true);
+    // A late ready event takes over. Otherwise keep a single silent recovery for a stalled start.
+    frame._oneTTAutoTimer=setTimeout(()=>{
+     if(slide.querySelector('iframe')===frame&&slide.dataset.ttPlaying!=='1'&&slide.dataset.ttState!=='3'&&v17StartTikTokMuted(slide)&&frame.dataset.oneReady!=='1')frame.dataset.onePlayPending='1';
+    },1100);
+    return;
+   }
    if(v17StartTikTokMuted(slide)&&awaitingReady)frame.dataset.onePlayPending='1';
   }
- },awaitingMutedReader?100:1200);
+ },loadedPending?100:1200);
 }
 function v17ResumeTikTokFrame(slide){
  const frame=slide?.querySelector('iframe');
@@ -1396,7 +1402,7 @@ window.addEventListener('message',e=>{
     v17SendTikTok(frame,'play',undefined,true);return;
    }
   }
-  if(state===1)frame.dataset.oneReady='1'; // A real SDK playback event also proves its command API is available.
+  if(state===1){frame.dataset.oneReady='1';frame.dataset.onePlayPending='0';} // Playback acknowledges even a command sent before ready.
   if(state===1||(state===2&&slide.dataset.ttVisualReady==='1')){
    const paused=state===2;slide.dataset.oneUserPaused=paused?'1':'0';
    const tap=slide.querySelector('.oneTapPlayback');if(tap&&slide.dataset.ttVisualReady==='1'){tap.setAttribute('aria-pressed',String(paused));tap.setAttribute('aria-label',paused?'Reprendre la vidéo':'Mettre la vidéo en pause');}
@@ -1489,7 +1495,7 @@ async function v17ToggleFullscreen(){
  }catch(e){toast('Plein écran non disponible sur ce navigateur')}
 }
 function v17SyncFullscreenButton(){const b=document.getElementById('vFullscreen');if(b)b.textContent=document.fullscreenElement?'🗗':'⛶';if(!document.fullscreenElement){try{screen.orientation?.unlock?.()}catch(e){}}}
-function openVerticalFeed(mode){if(mode==='cinema'){toast('Ce contenu arrive plus tard');return;}v17TikTokSoundGesture();v1815StopAllPlayers();v1814RememberSoundGesture();verticalFeedMode=(typeof mode==='string'?mode:(state.filter==='youtube'?'youtube':state.filter==='tiktok'?'tiktok':state.filter==='twitch'?'twitch-live':'all'));const v=document.getElementById('vfeed');v.classList.add('show');v.setAttribute('aria-hidden','false');renderVerticalFeed();v1711StartPreviewRefresh();document.body.style.overflow='hidden';document.querySelectorAll('.nav').forEach(n=>n.classList.remove('active'));document.getElementById('feedNav')?.classList.add('active');v17SetupObserver()}
+function openVerticalFeed(mode){if(mode==='cinema'){toast('Ce contenu arrive plus tard');return;}v1815StopAllPlayers();v1814RememberSoundGesture();verticalFeedMode=(typeof mode==='string'?mode:(state.filter==='youtube'?'youtube':state.filter==='tiktok'?'tiktok':state.filter==='twitch'?'twitch-live':'all'));if(verticalFeedMode==='tiktok'||verticalFeedMode==='all')v17BeginTikTokAudio();const v=document.getElementById('vfeed');v.classList.add('show');v.setAttribute('aria-hidden','false');renderVerticalFeed();v1711StartPreviewRefresh();document.body.style.overflow='hidden';document.querySelectorAll('.nav').forEach(n=>n.classList.remove('active'));document.getElementById('feedNav')?.classList.add('active');v17SetupObserver()}
 function closeVerticalFeed(){clearInterval(v1711PreviewTimer);v1711PreviewTimer=null;const v=document.getElementById('vfeed');v.classList.remove('show');v.setAttribute('aria-hidden','true');document.body.style.overflow='';if(v17Observer)v17Observer.disconnect();v1815StopAllPlayers();v17ActiveId='';if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});}
 window.v17OpenTikTok=v17OpenTikTok;
 window.v17Rate=(id,type)=>{
@@ -3172,7 +3178,14 @@ html:fullscreen{margin:0!important;padding:0!important;overflow:hidden;scrollbar
   if(e.touches?.length||Math.abs(delta)<24||Math.abs(dx)>Math.abs(delta)||!document.getElementById('vfeed').classList.contains('show'))return;
   // Native scrolling already owns this gesture. The intersection observer activates
   // the visible video as it snaps, without a second scroll command on touchend.
-  if(startSlide?.dataset.platform==='tiktok'&&Math.abs(root.scrollTop-startScroll)>2)return;
+  if(startSlide?.dataset.platform==='tiktok'&&Math.abs(root.scrollTop-startScroll)>2){
+   // A second full swipe can start while the previous snap is still approaching its slide.
+   const direction=delta<0?1:-1,height=root.clientHeight;
+   const interruptedSnap=direction*(startSlide.offsetTop-startScroll)>2;
+   const shortOfNext=direction*(root.scrollTop-startSlide.offsetTop)<height/2;
+   if(interruptedSnap&&shortOfNext&&Math.abs(delta)>height/2&&startSlide.dataset.active==='1')v17StepSlide(startSlide,direction);
+   return;
+  }
   const rr=root.getBoundingClientRect(),middle=(rr.top+rr.bottom)/2;
   let slide=document.elementFromPoint((rr.left+rr.right)/2,middle)?.closest('.vslide');
   if(!slide||!root.contains(slide))return;
