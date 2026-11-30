@@ -86,6 +86,7 @@ with sync_playwright() as p:
         page = context.new_page()
         errors=[]
         pending_covers=[]
+        cover_released=False
         page.on('pageerror',lambda error:errors.append(str(error)))
         def route(request):
             url=request.request.url
@@ -96,7 +97,10 @@ with sync_playwright() as p:
                 request.fulfill(status=200,content_type='text/javascript',body=(ROOT/'ui'/url.split('/ui/')[1].split('?')[0]).read_bytes())
             elif url=='https://www.tiktok.com/pending-cover':
                 # The test releases the cover after the first moving frame.
-                pending_covers.append(request)
+                if cover_released:
+                    request.fulfill(status=204,body='')
+                else:
+                    pending_covers.append(request)
             elif url.startswith('https://www.tiktok.com/player/v1/'):
                 stalled=scenario=='stalled_resume' and '/'+ids[1]+'?' in url
                 flag='<script>window.fixtureStallOnce=true</script>' if stalled else ''
@@ -139,6 +143,7 @@ with sync_playwright() as p:
         wait("slides[0].dataset.ttTimeAdvanced==='1' && fixtureReports['"+ids[0]+"']?.time>.4")
         if scenario=='zero_document':
             assert len(pending_covers)==1
+            cover_released=True
             pending_covers.pop().fulfill(status=204,body='')
         if scenario=='buffered_sound':
             assert inspect(style+".content") in ('none','normal')
