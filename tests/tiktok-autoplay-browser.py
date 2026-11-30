@@ -84,7 +84,7 @@ with sync_playwright() as p:
             url=request.request.url
             if url.split('?')[0]=='https://one.test/':
                 geometry='<style>#vfeedScroller{height:600px;overflow-y:auto}.vslide,.vslideMedia{height:100%}</style>' if scenario=='no_api' else ''
-                request.fulfill(status=200,content_type='text/html',body=geometry+fixture)
+                request.fulfill(status=200,content_type='text/html; charset=utf-8',body=geometry+fixture)
             elif url.startswith('https://one.test/ui/'):
                 request.fulfill(status=200,content_type='text/javascript',body=(ROOT/'ui'/url.split('/ui/')[1].split('?')[0]).read_bytes())
             elif url.startswith('https://www.tiktok.com/player/v1/'):
