@@ -13,7 +13,7 @@
   let resumeTimer=null,resumeFrame=null;
   let approaching=null,gestureTimer=null,touch=null,lastScroll=scroller?.scrollTop??0;
   const active=()=>doc.querySelector('.vslide[data-platform="tiktok"][data-active="1"]');
-  function finish(keepReady=false){
+  function finish(keepReady=false,keepRequest=false){
    host.clearTimeout(timer);timer=null;
    const frame=warming;warming=null;waitingForReady=null;if(!frame)return;
    delete frame.dataset.oneWarming;
@@ -21,14 +21,14 @@
    if(frame.isConnected&&frame.closest('.vslide')?.getAttribute('data-active')!=='1'){
     host.v17SendTikTok(frame,'mute');host.v17SendTikTok(frame,'pause');
     // During navigation a responsive reader can park even before its first timestamp.
-    if(frame.dataset.oneMutedPreview==='1'&&(frame.dataset.oneReady!=='1'||(frame.dataset.oneWarm!=='1'&&keepReady!==true)))frame.remove();
+    if(!keepRequest&&frame.dataset.oneMutedPreview==='1'&&(frame.dataset.oneReady!=='1'||(frame.dataset.oneWarm!=='1'&&keepReady!==true)))frame.remove();
    }
   }
   function interruptWarmup(){
    // A gesture can borrow the decoder before the other neighbour has a picture.
    // Let that reader resume preparation when it becomes the immediate next slide.
-   if(warming?.dataset.oneReady==='1'&&warming.dataset.oneWarm!=='1')attempted.delete(warming);
-   finish(true);
+   if(warming&&warming.dataset.oneWarm!=='1')attempted.delete(warming);
+   finish(true,true);
   }
   function canPreview(slide,frame){
    return !doc.hidden&&!host.navigator?.connection?.saveData&&doc.getElementById('vfeed')?.classList.contains('show')&&frame&&slide.dataset.oneUserPaused!=='1'&&!frame.dataset.onePreloadError;
