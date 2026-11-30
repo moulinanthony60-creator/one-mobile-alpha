@@ -103,6 +103,10 @@ with sync_playwright() as p:
         assert inspect('navigator.userActivation.hasBeenActive') is False
         if scenario in ('entry_sound','buffered_sound'):
             page.get_by_role('button',name='Ouvrir TikTok',exact=True).click()
+        if scenario=='buffered_sound':
+            # N is buffering for 2.3 s. N+1 must already have decoded and parked.
+            wait("slides[1].querySelector('iframe')?.dataset.oneWarm==='1' && slides[0].dataset.ttTimeAdvanced==='0'")
+            assert inspect("fixtureReports['"+ids[1]+"']?.muted") is True
         wait("slides[0].dataset.ttTimeAdvanced==='1' && fixtureReports['"+ids[0]+"']?.time>.4")
         first=inspect("fixtureReports['"+ids[0]+"']")
         # Use the no-gesture protocol read here too: a visibility helper can activate the document.

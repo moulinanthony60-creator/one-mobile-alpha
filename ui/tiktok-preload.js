@@ -12,15 +12,15 @@
   let warming=null,timer=null,stopped=false;
   let approaching=null,lastScroll=scroller?.scrollTop??0;
   const active=()=>doc.querySelector('.vslide[data-platform="tiktok"][data-active="1"]');
-  function finish(){
+  function finish(keepReady=false){
    host.clearTimeout(timer);timer=null;
    const frame=warming;warming=null;if(!frame)return;
    delete frame.dataset.oneWarming;
    // A swipe may promote this very frame. Never pause it after promotion.
    if(frame.isConnected&&frame.closest('.vslide')?.getAttribute('data-active')!=='1'){
     host.v17SendTikTok(frame,'mute');host.v17SendTikTok(frame,'pause');
-    // A nonresponsive autoplay embed cannot acknowledge pause. Unmount it.
-    if(frame.dataset.oneMutedPreview==='1'&&(frame.dataset.oneWarm!=='1'||frame.dataset.oneReady!=='1'))frame.remove();
+    // During navigation a responsive reader can park even before its first timestamp.
+    if(frame.dataset.oneMutedPreview==='1'&&(frame.dataset.oneReady!=='1'||(frame.dataset.oneWarm!=='1'&&keepReady!==true)))frame.remove();
    }
   }
   function canPreview(slide,frame){
@@ -66,31 +66,38 @@
    try{frame.contentWindow.postMessage({'x-tiktok-player':true,type:'play'},ORIGIN);}
    catch{finish();}
   }
+  // Reuse this autoplay iframe on promotion, even when the swipe precedes SDK readiness.
+  function createNext(slide,next,create){
+   const frame=slide.querySelector('iframe');
+   if(stopped||!canPreview(slide,frame)||upgradedFor.has(frame))return;
+   if(warming)finish(true);
+   const preview=create(next,true);
+   if(!preview)return;
+   upgradedFor.add(frame);attempted.add(preview);warming=preview;
+   preview.dataset.oneMutedPreview='1';preview.dataset.oneWarming='1';
+   limitPlayback(4000);
+   host.oneTTTrace?.('amorce silencieuse du prochain lecteur',next,preview);
+   return preview;
+  }
   function pump(){
    if(stopped)return;
    const slide=active(),frame=slide?.querySelector('iframe');
    const neighbours=slide?host.v17TikTokNeighbors(slide):[];
    const eligible=canPreview(slide,frame);
    const usable=eligible&&slide.dataset.ttPlaying==='1'&&slide.dataset.ttTimeAdvanced==='1';
-   const userSwiping=eligible&&warming===approaching;
-   if(warming&&((!usable&&!userSwiping)||!warming.isConnected||!neighbours.includes(warming.closest('.vslide'))))finish();
-   if(warming||!usable)return;
-   const next=host.v17NextPlayableSlide(slide,1),next2=host.v17NextPlayableSlide(next,1);
+   const next=slide&&host.v17NextPlayableSlide(slide,1);
+   const warmingNext=warming&&warming.closest('.vslide')===next;
+   const early=eligible&&(warming===approaching||warmingNext);
+   if(warming&&((!usable&&!early)||!warming.isConnected||!neighbours.includes(warming.closest('.vslide'))))finish(!!eligible);
+   if(warming||!eligible)return;
    const preview=next?.querySelector('iframe');
    // Some autoplay=0 embeds finish loading without ever exposing the player API.
    // Upgrade only the immediate next item, once per foreground player.
-   if(neighbours.includes(next)&&preview?.dataset.onePreload==='1'&&preview.dataset.oneLoaded==='1'&&preview.dataset.oneReady!=='1'&&!preview.dataset.onePreloadError&&!upgradedFor.has(frame)){
-    upgradedFor.add(frame);preview.remove();
-    const replacement=host.v124PreloadTikTokSlide(next,true);
-    if(replacement){
-     attempted.add(replacement);warming=replacement;
-     replacement.dataset.oneMutedPreview='1';replacement.dataset.oneWarming='1';
-     limitPlayback(4000);
-     host.oneTTTrace?.('amorce silencieuse du prochain lecteur',next,replacement);
-    }
+   if(neighbours.includes(next)&&preview?.dataset.onePreload==='1'&&frame.dataset.oneReady==='1'&&preview.dataset.oneLoaded==='1'&&preview.dataset.oneReady!=='1'&&!preview.dataset.onePreloadError&&!upgradedFor.has(frame)){
+    preview.remove();createNext(slide,next,host.v124PreloadTikTokSlide);
     return;
    }
-   const order=[next,next2,...neighbours];
+   const order=usable?[next,host.v17NextPlayableSlide(next,1),...neighbours]:[next];
    const target=order.find(s=>neighbours.includes(s)&&s?.querySelector('iframe')?.dataset.oneReady==='1'&&!s.querySelector('iframe').dataset.onePreloadError&&!attempted.has(s.querySelector('iframe')));
    const candidate=target?.querySelector('iframe');
    if(!candidate||candidate.dataset.onePreload!=='1')return;
@@ -123,7 +130,7 @@
   scroller?.addEventListener('scroll',onScroll,{passive:true});
   host.addEventListener('message',message);doc.addEventListener('visibilitychange',visibility);host.addEventListener('pagehide',finish);
   pump();
-  return {stop(){stopped=true;finish();scroller?.removeEventListener('scroll',onScroll);host.removeEventListener?.('message',message);doc.removeEventListener?.('visibilitychange',visibility);host.removeEventListener?.('pagehide',finish);}};
+  return {createNext,stop(){stopped=true;finish();scroller?.removeEventListener('scroll',onScroll);host.removeEventListener?.('message',message);doc.removeEventListener?.('visibilitychange',visibility);host.removeEventListener?.('pagehide',finish);}};
  }
  return {install};
 });
