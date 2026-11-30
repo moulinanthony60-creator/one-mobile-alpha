@@ -1023,7 +1023,7 @@ function v17TikTokFallback(slide,reason='network'){
  const play=media.querySelector('.vslidePlay');if(play)play.style.display='none';
  let panel=media.querySelector('.oneTikTokStatus');
  if(!panel){panel=document.createElement('section');panel.className='oneTikTokStatus';panel.setAttribute('aria-label','Lecture TikTok');media.appendChild(panel);}
- panel.replaceChildren();panel.hidden=false;
+ panel.dataset.reason=reason;panel.replaceChildren();panel.hidden=false;
  const message=document.createElement('p');message.setAttribute('role','status');
  message.textContent=reason==='invalid'?'Cette vidéo est indisponible dans le lecteur TikTok.':reason==='manual'||reason==='autoplay'?'Appuie sur ▶ dans le lecteur TikTok pour lancer la vidéo.':reason==='slow'?'TikTok met plus de temps à charger. Tu peux afficher le lecteur ou réessayer.':'La lecture a été interrompue. Tu peux réessayer ou passer à la suivante.';
  panel.appendChild(message);

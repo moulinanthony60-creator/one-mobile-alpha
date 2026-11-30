@@ -1089,6 +1089,13 @@ test('a cold player at zero retries once, retaining audio and exposing retry if 
   r.context.ONETikTokPreload.stop();
  }
 });
+test('a reader that arrives after the slow panel can still recover when it reports buffering at zero',()=>{
+ const r=preloadSetup(),s=r.slides[2],f=r.frame(s);
+ r.tick(15001);assert.equal(r.status(s).dataset.reason,'slow');r.message(f,'onPlayerReady');
+ r.message(f,'onStateChange',3);const count=f.messages.filter(m=>m.data.type==='play').length;
+ r.tick(3500);assert.equal(f.messages.filter(m=>m.data.type==='play').length,count+1);
+ r.playing(f);assert.equal(s.dataset.ttTimeAdvanced,'1');assert.equal(r.status(s),null);r.warming.stop();
+});
 test('zero-clock recovery leaves paused, hidden, departed, progressing and failed readers alone',()=>{
  for(const cause of ['pause','hidden','away','progress','error']){
   const r=preloadSetup(),s=r.slides[2],f=r.frame(s);r.message(f,'onPlayerReady');r.message(f,'onStateChange',3);

@@ -168,10 +168,11 @@
    host.clearTimeout(resumeTimer);resumeTimer=null;resumeFrame=null;resumePhase='';retried=false;
   }
   function canRecover(slide,frame){
-   return slide.dataset.ttTimeAdvanced!=='1'&&slide.dataset.oneUserPaused!=='1'&&slide.dataset.ttState!=='2'&&
-    !doc.hidden&&frame.isConnected&&!frame.dataset.onePreloadError&&active()===slide&&
-    slide.querySelector('iframe')===frame&&doc.getElementById('vfeed')?.classList.contains('show')&&
-    !slide.querySelector('.oneTikTokStatus');
+   if(slide.dataset.ttTimeAdvanced==='1'||slide.dataset.oneUserPaused==='1'||slide.dataset.ttState==='2'||
+    doc.hidden||!frame.isConnected||frame.dataset.onePreloadError||active()!==slide||
+    slide.querySelector('iframe')!==frame||!doc.getElementById('vfeed')?.classList.contains('show'))return false;
+   const panel=slide.querySelector('.oneTikTokStatus');
+   return !panel||panel.dataset.reason==='slow';
   }
   function watchFirstMotion(slide,frame){
    if(frame!==resumeFrame){resetResume();resumeFrame=frame;}
@@ -192,7 +193,7 @@
     host.v17SendTikTok(frame,'play',undefined,true);
     // Keep the selected clip and its audio choice. Offer the normal retry if it stays stuck.
     resumeTimer=host.setTimeout(()=>{
-     if(canRecover(slide,frame)&&(frame._oneTTLastTime??0)<=time)host.v17TikTokFallback(slide,'slow');
+     if(canRecover(slide,frame)&&(frame._oneTTLastTime??0)<=time&&!slide.querySelector('.oneTikTokStatus'))host.v17TikTokFallback(slide,'slow');
     },4500);
    },delay);
   }
