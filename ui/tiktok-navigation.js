@@ -97,7 +97,7 @@
    clocks.set(frame,time);
    if(previous===undefined||time<=previous||time-previous>5||active.dataset.ttTimeAdvanced!=='1'||frame.dataset.onePreloadError)return;
    // Resume warming on real visible progress, without waiting for health telemetry.
-   isolatedSlide=null;host.ONETikTokPreload?.resetNeighbors?.(frame);host.v120PrewarmAround(active);
+   isolatedSlide=null;host.ONETikTokPreload?.resetUpgradeAttempts?.(frame);host.v120PrewarmAround(active);
   }
   function failed(slide,reason='network'){
    const frame=slide?.querySelector('iframe');

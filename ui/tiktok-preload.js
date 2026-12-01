@@ -235,7 +235,7 @@
   const initial=active(),initialFrame=initial?.querySelector('iframe');
   if(initialFrame)watchFirstMotion(initial,initialFrame);
   pump();
-  return {createNext,stop(){
+  return {createNext,resetUpgradeAttempts(frame){upgradedFor.delete(frame);},stop(){
    stopped=true;suspend();
    for(const [type,handler] of Object.entries(gestures))scroller?.removeEventListener?.(type,handler);
    host.removeEventListener?.('message',message);doc.removeEventListener?.('visibilitychange',visibility);host.removeEventListener?.('pagehide',suspend);
