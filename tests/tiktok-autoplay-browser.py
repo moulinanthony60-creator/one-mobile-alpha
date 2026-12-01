@@ -52,7 +52,7 @@ window.commands=[];window.refusals=[];
 // Model the observed provider: an autoplay=0 preview can expose no command API.
 const apiEnabled=!MISSING_READY||wantsAutoplay;
 const send=(type,value)=>parent.postMessage({'x-tiktok-player':true,type,value},'https://one.test');
-const report=()=>send('fixtureReport',{time:video.currentTime,paused:video.paused,muted:video.muted,firstPlayMuted,commands,refusals,activated:navigator.userActivation.hasBeenActive});
+const report=()=>send('fixtureReport',{time:video.currentTime,paused:video.paused,muted:video.muted,volume:video.volume,firstPlayMuted,commands,refusals,activated:navigator.userActivation.hasBeenActive});
 let firstPlayMuted;video.addEventListener('playing',()=>{firstPlayMuted??=video.muted;send('onStateChange',1);});
 video.addEventListener('pause',()=>send('onStateChange',2));
 video.addEventListener('timeupdate',()=>{send('onCurrentTime',{currentTime:video.currentTime});report();});
@@ -61,7 +61,14 @@ addEventListener('message',event=>{
  if(!apiEnabled||event.source!==parent||event.origin!=='https://one.test'||event.data?.['x-tiktok-player']!==true)return;
  const type=event.data.type;commands.push(type);
  if(type==='mute')video.muted=true;
- if(type==='unMute')video.muted=false;
+ if(type==='unMute'&&window.fixtureAudio==='late_audio'&&commands.filter(c=>c==='unMute').length===1)return;
+ if(type==='unMute'){
+  video.muted=false;
+  if(window.fixtureAudio==='zero_volume'){
+   video.volume=0;send('onMute',false);send('onVolumeChange',0);
+  }
+ }
+ if(type==='seekTo')video.currentTime=event.data.value;
  if(type==='pause')video.pause();
  if(type==='play'&&(window.fixtureZero==='rebuild'||(window.fixtureZero==='interruption'&&commands.filter(c=>c==='play').length===1))){
   send('onPlayerError',{errorCode:3001,errorType:'PLAYBACK_ERROR'});report();return;
@@ -80,11 +87,12 @@ if(apiEnabled&&window.fixtureZero!=='document'){if(delayedReady)setTimeout(()=>s
 with sync_playwright() as p:
     browser = p.chromium.launch(args=['--autoplay-policy=document-user-activation-required',
         '--disable-features=PreloadMediaEngagementData,MediaEngagementBypassAutoplayPolicies'])
-    for scenario in ('muted','refused','no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume','zero_playing','zero_buffering','zero_metadata','zero_document','zero_interruption','zero_rebuild'):
+    for scenario in ('muted','refused','no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume','zero_playing','zero_buffering','zero_metadata','zero_document','zero_interruption','zero_rebuild','late_audio','zero_volume'):
+        swipe_audio=scenario in ('late_audio','zero_volume')
         zero=scenario.startswith('zero_')
         audible=scenario=='refused'
-        missing_ready=zero or scenario in ('no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume')
-        wants_audio=zero or audible or scenario in ('entry_sound','late_ready_sound','sound_button','buffered_sound')
+        missing_ready=swipe_audio or zero or scenario in ('no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume')
+        wants_audio=swipe_audio or zero or audible or scenario in ('entry_sound','late_ready_sound','sound_button','buffered_sound')
         context = browser.new_context(viewport={'width':390,'height':844})
         page = context.new_page()
         errors=[]
@@ -108,6 +116,8 @@ with sync_playwright() as p:
             elif url.startswith('https://www.tiktok.com/player/v1/'):
                 stalled=scenario=='stalled_resume' and '/'+ids[1]+'?' in url
                 flag='<script>window.fixtureStallOnce=true</script>' if stalled else ''
+                if swipe_audio and '/'+ids[0]+'?' not in url and 'muted=1' in url:
+                    flag='<script>window.fixtureAudio='+json.dumps(scenario)+'</script>'
                 if scenario=='late_ready_sound' and '/'+ids[0]+'?' in url:
                     flag='<script>window.fixtureDelayedReady=true</script>'
                 if zero and '/'+ids[0]+'?' in url:
@@ -120,7 +130,7 @@ with sync_playwright() as p:
             else:
                 request.abort()
         page.route('**/*',route)
-        page.goto('https://one.test/'+('?entry=1' if zero or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '?audible=1' if audible else ''))
+        page.goto('https://one.test/'+('?entry=1' if swipe_audio or zero or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '?audible=1' if audible else ''))
         # Playwright evaluate can grant an activation. These test-only protocol reads
         # explicitly omit that gesture, and all player installation happens at load.
         protocol=context.new_cdp_session(page)
@@ -136,7 +146,7 @@ with sync_playwright() as p:
                 time.sleep(.05)
             raise AssertionError(expression)
         assert inspect('navigator.userActivation.hasBeenActive') is False
-        if zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'):
+        if swipe_audio or zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'):
             page.get_by_role('button',name='Ouvrir TikTok',exact=True).click()
         if scenario=='buffered_sound':
             inspect("attachTikTokPlaybackControls();window.startAction=slides[0].querySelector('.oneTapPlayback')")
@@ -164,7 +174,7 @@ with sync_playwright() as p:
         first=inspect("fixtureReports['"+ids[0]+"']")
         # Use the no-gesture protocol read here too: a visibility helper can activate the document.
         assert inspect("(()=>{const b=document.getElementById('vSound');return b.getClientRects().length>0 && getComputedStyle(b).visibility==='visible';})()") is True
-        if zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'):
+        if swipe_audio or zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'):
             assert first['firstPlayMuted'] is False
         if audible:
             assert 'NotAllowedError' in first['refusals']
@@ -172,10 +182,10 @@ with sync_playwright() as p:
         else:
             assert first['refusals']==[]
             assert first['commands'].count('play')==(2 if zero and scenario not in ('zero_document','zero_rebuild') else 1)
-            assert ('unMute' in first['commands']) is (zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'))
-            assert inspect("new URL(slides[0].querySelector('iframe').src).searchParams.get('muted')")==('0' if zero or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '1')
-        assert first['muted'] is (not audible and not zero and scenario not in ('entry_sound','late_ready_sound','buffered_sound')) and first['paused'] is False and first['activated'] is False
-        assert inspect("localStorage.getItem('one_tiktok_sound_v4')")==('0' if zero or audible or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '1')
+            assert ('unMute' in first['commands']) is (swipe_audio or zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'))
+            assert inspect("new URL(slides[0].querySelector('iframe').src).searchParams.get('muted')")==('0' if swipe_audio or zero or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '1')
+        assert first['muted'] is (not swipe_audio and not audible and not zero and scenario not in ('entry_sound','late_ready_sound','buffered_sound')) and first['paused'] is False and first['activated'] is False
+        assert inspect("localStorage.getItem('one_tiktok_sound_v4')")==('0' if swipe_audio or zero or audible or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '1')
         if scenario=='sound_button':
             page.get_by_role('button',name='Activer le son TikTok',exact=True).click()
             wait("fixtureReports['"+ids[0]+"']?.muted===false && !fixtureReports['"+ids[0]+"'].paused")
@@ -193,13 +203,16 @@ with sync_playwright() as p:
             preload_plays=inspect(f"(fixtureReports['{ids[i]}']?.commands || []).filter(c=>c==='play').length")
             inspect(f"window.kept=slides[{i}].querySelector('iframe');v17StepSlide(slides[{i-1}],1)")
             wait(f"slides[{i}].dataset.ttTimeAdvanced==='1' && fixtureReports['{ids[i]}']?.time>.4 && !fixtureReports['{ids[i]}'].paused")
-            assert inspect(f"slides[{i}].querySelector('iframe')===kept") is True
+            if swipe_audio:
+                wait(f"fixtureReports['{ids[i]}']?.muted===false && fixtureReports['{ids[i]}'].volume>0 && !fixtureReports['{ids[i]}'].paused && slides[{i}].dataset.ttTimeAdvanced==='1'")
+            assert inspect(f"slides[{i}].querySelector('iframe')===kept") is (scenario!='zero_volume')
             report=inspect(f"fixtureReports['{ids[i]}']")
             assert report['muted'] is (not wants_audio) and report['activated'] is False
             assert report['refusals']==[]
             if missing_ready:
                 assert inspect(f"slides[{i}].querySelector('iframe').dataset.oneReady==='1'") is True
                 assert inspect(f"new URL(slides[{i}].querySelector('iframe').src).searchParams.get('autoplay')")=='1'
+                if scenario=='zero_volume':preload_plays=0
                 assert report['commands'].count('play')-preload_plays==(2 if scenario=='stalled_resume' and i==1 else 1)
             assert inspect('navigator.userActivation.hasBeenActive') is wants_audio
         if wants_audio:
