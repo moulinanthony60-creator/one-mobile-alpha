@@ -830,10 +830,10 @@ test('step navigation cancels inherited smooth scrolling and ignores crossed fai
  r.root.handlers.wheel();r.context.v17StepSlide(r.slides[4],-1);assert.equal(r.slides[2].dataset.active,'1');
  r.context.v17ActivateSlide(r.slides[3]);assert.equal(r.slides[2].dataset.active,'1');
 });
-test('playback error 3001 never authorizes navigation, hiding or a new player',()=>{
+test('a persistent startup playback error replaces only the active reader once without skipping',()=>{
  const r=navigationSetup();r.install();const s=r.slides[2];r.context.v17ActivateSlide(s);const frame=r.frame(s),created=r.created.length;
  r.message(frame,'onPlayerError',{errorCode:3001,errorType:'PLAYBACK_ERROR'});r.tick(20000);
- assert.equal(s.dataset.active,'1');assert.equal(r.frame(s),frame);assert.equal(r.created.length,created);assert.equal(r.scrolls.length,0);
+ assert.equal(s.dataset.active,'1');assert.notEqual(r.frame(s),frame);assert.equal(r.created.length,created+1);assert.equal(r.scrolls.length,0);
  assert.equal(r.context.v17TikTokIsUnavailable(r.items.get(s.dataset.id)),false);
 });
 test('after native unmute: the navigation guard preserves immediate sound and stops automatic skips on the first failure',()=>{
@@ -1202,9 +1202,14 @@ test('a playback failure releases background frames without reloading or leaving
  r.context.v17StepSlide(s,1);assert.equal(r.slides[3].dataset.active,'1');
  assert.equal(r.frame(s),null);assert(r.frame(r.slides[4]));
 });
+function exhaustStartupRetry(r,s,f){
+ r.message(f,'onPlayerError',{errorCode:3001});r.tick(2500);const fresh=r.frame(s);
+ assert.notEqual(fresh,f);assert.equal(r.status(s),null);
+ r.message(fresh,'onPlayerError',{errorCode:3001});return fresh;
+}
 test('explicit retry creates one active frame and requests sound then playback only once',()=>{
  const r=recoverySetup();const s=r.slides[2];r.context.v17ActivateSlide(s);let f=r.frame(s);
- r.message(f,'onPlayerError',{errorCode:3001});const button=r.button(s,'Réessayer');assert(button);
+ exhaustStartupRetry(r,s,f);const button=r.button(s,'Réessayer');assert(button);
  const click=()=>button.onclick({stopPropagation(){}});const before=r.created.length;click();f=r.frame(s);
  assert.equal(r.created.length,before+1);assert.equal(r.document.querySelectorAll('iframe').length,1);
  assert.equal(new URL(f.src).searchParams.get('autoplay'),'1');r.message(f,'onPlayerReady');r.message(f,'onPlayerReady');
@@ -1224,14 +1229,34 @@ test('visible active time progression restores preloading without waiting for te
  for(const i of [1,3,4])assert(r.frame(r.slides[i]));
  r.tick(20000);assert.equal(r.document.querySelectorAll('iframe').length,1);assert.equal(r.frame(s),f);
 });
-test('recovery never triggers an automatic retry or marks 3001 as unavailable',()=>{
- const r=recoverySetup();const s=r.slides[2];r.context.v17ActivateSlide(s);const f=r.frame(s),created=r.created.length;
- for(let i=0;i<6;i++){r.message(f,'onPlayerError',{errorCode:3001});r.tick(2000);}
- assert.equal(r.created.length,created);assert.equal(r.frame(s),f);assert.equal(s.dataset.active,'1');assert.equal(r.context.v17TikTokIsUnavailable(r.items.get(s.dataset.id)),false);
+test('repeated server or playback errors after genuine progress keep the position and surface retry',()=>{
+ for(const code of [2001,3001]){
+  const r=recoverySetup();const s=r.slides[2];r.context.v17ActivateSlide(s);const f=r.frame(s),created=r.created.length;
+  r.playing(f);const start=f.messages.length;
+  for(let i=0;i<6;i++){r.message(f,'onPlayerError',{errorCode:code});r.tick(400);}
+  assert.equal(r.status(s),null);r.tick(100);assert(r.button(s,'Réessayer'));
+  assert.equal(f.messages.slice(start).filter(m=>m.data.type==='play').length,1);
+  assert.equal(r.created.length,created);assert.equal(r.frame(s),f);assert.equal(s.dataset.active,'1');
+  assert.equal(r.context.v17TikTokIsUnavailable(r.items.get(s.dataset.id)),false);
+ }
+});
+test('confirmed progress after the transient error cancels its pending panel and replacement',()=>{
+ const r=recoverySetup();const s=r.slides[2];r.context.v17ActivateSlide(s);const f=r.frame(s);
+ r.message(f,'onPlayerError',{errorCode:3001});r.message(f,'onStateChange',1);
+ r.message(f,'onCurrentTime',{currentTime:.2});r.message(f,'onCurrentTime',{currentTime:.5});r.tick(3000);
+ assert.equal(r.frame(s),f);assert.equal(r.status(s),null);assert.equal(s.dataset.ttTimeAdvanced,'1');
+});
+test('swiping or pausing during an interrupted start cancels automatic replacement',()=>{
+ for(const action of ['swipe','pause']){
+  const r=recoverySetup();const s=r.slides[2];r.context.v17ActivateSlide(s);const f=r.frame(s);
+  r.message(f,'onPlayerError',{errorCode:2001});
+  if(action==='swipe')r.context.v17StepSlide(s,1);else s.dataset.oneUserPaused='1';
+  const created=r.created.length;r.tick(3000);assert.equal(r.created.length,created);assert.equal(r.status(s),null);
+ }
 });
 test('single-player retry respects a deliberately saved mute before requesting play',()=>{
  const r=recoverySetup('1'),s=r.slides[2];r.context.v17ActivateSlide(s);
- r.message(r.frame(s),'onPlayerError',{errorCode:3001});r.button(s,'Réessayer').onclick({stopPropagation(){}});
+ exhaustStartupRetry(r,s,r.frame(s));r.button(s,'Réessayer').onclick({stopPropagation(){}});
  const f=r.frame(s);r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['mute','play']);
  assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');
 });
@@ -1264,7 +1289,7 @@ test('TikTok uses standard browser sessions for active players, neighbours and e
  const s=r.slides[0];r.context.v17ActivateSlide(s);let f=r.frame(s);
  assert.equal(f.credentialless,false);assert.equal(f.credentiallessAtNavigation,false);assert.equal(f.srcWrites,1);
  assert(r.document.querySelectorAll('iframe').every(frame=>frame.credentiallessAtNavigation===false));
- r.message(f,'onPlayerError',{errorCode:3001});r.button(s,'Réessayer').onclick({stopPropagation(){}});f=r.frame(s);
+ exhaustStartupRetry(r,s,f);r.button(s,'Réessayer').onclick({stopPropagation(){}});f=r.frame(s);
  assert.equal(f.credentiallessAtNavigation,false);assert.equal(f.srcWrites,1);assert.equal(r.document.querySelectorAll('iframe').length,1);
  r.message(f,'onPlayerReady');assert.deepEqual(f.messages.map(m=>m.data.type),['unMute','play']);
 });
