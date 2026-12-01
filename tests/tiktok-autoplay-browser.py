@@ -63,6 +63,9 @@ addEventListener('message',event=>{
  if(type==='mute')video.muted=true;
  if(type==='unMute')video.muted=false;
  if(type==='pause')video.pause();
+ if(type==='play'&&(window.fixtureZero==='rebuild'||(window.fixtureZero==='interruption'&&commands.filter(c=>c==='play').length===1))){
+  send('onPlayerError',{errorCode:3001,errorType:'PLAYBACK_ERROR'});report();return;
+ }
  if(type==='play'&&window.fixtureZero&&window.fixtureZero!=='document'&&commands.filter(c=>c==='play').length===1){
   send('onCurrentTime',{currentTime:0,duration:82});
   if(window.fixtureZero!=='metadata')send('onStateChange',window.fixtureZero==='buffering'?3:1);
@@ -77,7 +80,7 @@ if(apiEnabled&&window.fixtureZero!=='document'){if(delayedReady)setTimeout(()=>s
 with sync_playwright() as p:
     browser = p.chromium.launch(args=['--autoplay-policy=document-user-activation-required',
         '--disable-features=PreloadMediaEngagementData,MediaEngagementBypassAutoplayPolicies'])
-    for scenario in ('muted','refused','no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume','zero_playing','zero_buffering','zero_metadata','zero_document'):
+    for scenario in ('muted','refused','no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume','zero_playing','zero_buffering','zero_metadata','zero_document','zero_interruption','zero_rebuild'):
         zero=scenario.startswith('zero_')
         audible=scenario=='refused'
         missing_ready=zero or scenario in ('no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume')
@@ -85,6 +88,7 @@ with sync_playwright() as p:
         context = browser.new_context(viewport={'width':390,'height':844})
         page = context.new_page()
         errors=[]
+        first_requests=[]
         pending_covers=[]
         cover_released=False
         page.on('pageerror',lambda error:errors.append(str(error)))
@@ -107,7 +111,9 @@ with sync_playwright() as p:
                 if scenario=='late_ready_sound' and '/'+ids[0]+'?' in url:
                     flag='<script>window.fixtureDelayedReady=true</script>'
                 if zero and '/'+ids[0]+'?' in url:
-                    flag='<script>window.fixtureZero='+json.dumps(scenario[5:])+'</script>'
+                    first_requests.append(url)
+                    if scenario!='zero_rebuild' or len(first_requests)==1:
+                        flag='<script>window.fixtureZero='+json.dumps(scenario[5:])+'</script>'
                     if scenario=='zero_document':
                         flag+='<img src="/pending-cover">'
                 request.fulfill(status=200,content_type='text/html',body=flag+embedded.replace('MISSING_READY','true' if missing_ready else 'false').replace('BUFFERED','true' if scenario=='buffered_sound' and '/'+ids[0]+'?' in url else 'false'))
@@ -146,6 +152,9 @@ with sync_playwright() as p:
             assert inspect("!fixtureReports['"+ids[0]+"'].commands.includes('mute')")
             page.get_by_role('button',name='Activer le son TikTok',exact=True).click()
         wait("slides[0].dataset.ttTimeAdvanced==='1' && fixtureReports['"+ids[0]+"']?.time>.4")
+        if scenario in ('zero_interruption','zero_rebuild'):
+            assert len(first_requests)==(2 if scenario=='zero_rebuild' else 1)
+            assert inspect("slides[0].querySelector('.oneTikTokStatus')===null")
         if scenario=='zero_document':
             assert len(pending_covers)==1
             cover_released=True
@@ -162,7 +171,7 @@ with sync_playwright() as p:
             assert first['commands'].count('play')==2 and 'unMute' in first['commands']
         else:
             assert first['refusals']==[]
-            assert first['commands'].count('play')==(2 if zero and scenario!='zero_document' else 1)
+            assert first['commands'].count('play')==(2 if zero and scenario not in ('zero_document','zero_rebuild') else 1)
             assert ('unMute' in first['commands']) is (zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'))
             assert inspect("new URL(slides[0].querySelector('iframe').src).searchParams.get('muted')")==('0' if zero or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '1')
         assert first['muted'] is (not audible and not zero and scenario not in ('entry_sound','late_ready_sound','buffered_sound')) and first['paused'] is False and first['activated'] is False

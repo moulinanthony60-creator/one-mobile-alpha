@@ -13,7 +13,43 @@
   const preload=host.v124PreloadTikTokSlide,neighbors=host.v17TikTokNeighbors,fallback=host.v17TikTokFallback;
   let isolatedSlide=null;
   let clocks=new WeakMap();
-  const retried=new WeakMap();
+  const retried=new WeakMap(),autoRetried=new WeakSet();
+  let pending=null;
+  function clearPending(){
+   if(pending)host.clearTimeout(pending.timer);
+   pending=null;
+  }
+  function isCurrent(slide,frame){
+   return frame.isConnected&&slide.querySelector('iframe')===frame&&slide.dataset.active==='1'&&doc.getElementById('vfeed')?.classList.contains('show');
+  }
+  function tryRecovery(slide,frame,code){
+   if(!frame||!isCurrent(slide,frame)||doc.hidden||host.navigator?.onLine===false||slide.dataset.oneUserPaused==='1')return false;
+   const aborted=code==='1';
+   if(!aborted&&!['2','3','2001','3001'].includes(code))return false;
+   if(pending?.frame===frame&&(!pending.aborted||aborted))return true;
+   if(!aborted&&autoRetried.has(frame))return false;
+   clearPending();
+   host.v17ClearTikTokTimers(slide);
+   if(!aborted){
+    autoRetried.add(frame);isolate(slide);
+    host.oneTTTrace?.('relance après interruption',slide,frame,{code});
+    host.v17SendTikTok(frame,'play',undefined,true);
+   }
+   // The legacy abort can precede a specific error. Allow that error to take precedence.
+   const startup=slide.dataset.ttTimeAdvanced!=='1'&&slide.dataset.ttNativeInput!=='1';
+   const timer=host.setTimeout(()=>{
+    clearPending();
+    if(!isCurrent(slide,frame)||doc.hidden||slide.dataset.oneUserPaused==='1')return;
+    if(!aborted&&startup&&slide.dataset.ttTimeAdvanced!=='1'&&slide.dataset.ttNativeInput!=='1'&&host.navigator?.onLine!==false){
+     // A terminal startup error can leave the embed unable to accept play. Replace it once.
+     const fresh=host.v17TikTokNativePlayer(slide,true);
+     if(fresh){autoRetried.add(fresh);host.oneTTTrace?.('nouveau lecteur après interruption',slide,fresh);return;}
+    }
+    showFailure(slide,'network');
+   },aborted?450:2500);
+   pending={slide,frame,timer,aborted,lastTime:frame._oneTTLastTime};
+   return true;
+  }
   function isolate(slide){
    if(!slide||slide.dataset.platform!=='tiktok'||slide.getAttribute('data-active')!=='1')return;
    if(isolatedSlide!==slide)host.oneTTTrace?.('lecture isolée après erreur',slide,slide.querySelector('iframe'));
@@ -47,6 +83,13 @@
     if(['onStateChange','onPlayerError','onError'].includes(data.type))clocks.delete(frame);
     return;
    }
+   if(pending?.frame===frame){
+    const time=data.value?.currentTime??data.value;
+    if(typeof time==='number'&&Number.isFinite(time)){
+     const last=pending.lastTime;pending.lastTime=time;
+     if(Number.isFinite(last)&&time>last&&active.dataset.ttTimeAdvanced==='1'&&!frame.dataset.onePreloadError)clearPending();
+    }
+   }
    if(!isolatedSlide)return;
    if(active!==isolatedSlide){isolatedSlide=null;resetClocks();return;}
    const time=data.value?.currentTime??data.value,previous=clocks.get(frame);
@@ -54,9 +97,15 @@
    clocks.set(frame,time);
    if(previous===undefined||time<=previous||time-previous>5||active.dataset.ttTimeAdvanced!=='1'||frame.dataset.onePreloadError)return;
    // Resume warming on real visible progress, without waiting for health telemetry.
-   isolatedSlide=null;host.v120PrewarmAround(active);
+   isolatedSlide=null;host.ONETikTokPreload?.resetNeighbors?.(frame);host.v120PrewarmAround(active);
   }
   function failed(slide,reason='network'){
+   const frame=slide?.querySelector('iframe');
+   if(reason==='network'&&tryRecovery(slide,frame,frame?.dataset.onePreloadError))return;
+   clearPending();
+   return showFailure(slide,reason);
+  }
+  function showFailure(slide,reason){
    // Legacy onError(1) is followed by the specific error in the phone trace.
    // Neither that abort nor a single INVALID_VIDEO should discard healthy neighbours.
    const code=slide?.querySelector('iframe')?.dataset.onePreloadError;
@@ -91,10 +140,20 @@
   if(currentError&&!['1','1001'].includes(currentError))isolate(current);
   else if(current)host.v120PrewarmAround(current);
   host.addEventListener('message',progress);
-  doc.addEventListener('visibilitychange',resetClocks);
+  function visibility(){
+   resetClocks();
+   if(!pending)return;
+   host.clearTimeout(pending.timer);
+   if(!doc.hidden){
+    const {slide,frame}=pending;clearPending();
+    if(isCurrent(slide,frame)&&frame.dataset.onePreloadError&&slide.dataset.oneUserPaused!=='1')showFailure(slide,'network');
+   }
+  }
+  doc.addEventListener('visibilitychange',visibility);
   const cancel=()=>{redirects=new WeakMap();};
   const unavailable=slide=>!!slide&&host.v17TikTokIsUnavailable(host.v17ItemById(slide.dataset.id));
   function move(slide){
+   if(pending&&pending.slide!==slide)clearPending();
    if(!slide||!unavailable(slide))return activate.call(this,slide);
    const active=doc.querySelector('.vslide[data-active="1"]');
    let target=redirects.get(slide);
@@ -136,9 +195,9 @@
    if(host.v17TikTokNeighbors===surrounding)host.v17TikTokNeighbors=neighbors;
    if(host.v17TikTokFallback===failed)host.v17TikTokFallback=fallback;
    host.removeEventListener?.('message',progress);
-   doc.removeEventListener?.('visibilitychange',resetClocks);
+   doc.removeEventListener?.('visibilitychange',visibility);
    for(const type of ['pointerdown','wheel','keydown'])root?.removeEventListener(type,cancel);
-   cancel();
+   clearPending();cancel();
   }};
  }
  return {install};

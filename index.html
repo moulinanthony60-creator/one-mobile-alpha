@@ -987,7 +987,7 @@ function v17StepSlide(slide,direction,automatic=false){
  if(!automatic)v17TikTokAutoSkips=0;
  target.scrollIntoView({behavior:'auto',block:'start'});v17ActivateSlide(target);
 }
-function v17TikTokNativePlayer(slide){
+function v17TikTokNativePlayer(slide,autoRetry=false){
  const x=v17ItemById(slide?.dataset.id),media=slide?.querySelector('.vslideMedia');
  if(!x||!media||slide.getAttribute('data-active')!=='1')return;
  v17ClearTikTokTimers(slide);
@@ -1004,7 +1004,11 @@ function v17TikTokNativePlayer(slide){
  slide.dataset.ttManual='1';slide.dataset.ttControlsReady='1';slide.dataset.ttNativeInput='1';slide.dataset.ttPlaying='0';slide.dataset.ttVisualReady='0';delete slide.dataset.oneUserPaused;delete slide.dataset.ttState;
  media.appendChild(frame);const img=media.querySelector('img');if(img)img.style.opacity='0';
  media.classList.remove('playing','loading');
- v17TikTokFallback(slide,'manual');
+ if(autoRetry){
+  slide.dataset.ttTimeAdvanced='0';slide.dataset.ttReady='0';frame.dataset.onePlayPending='1';
+  slide.querySelector('.oneTikTokStatus')?.remove();v17PrepareTikTokPoster(slide,frame);v121ArmTikTokVisualWatch(slide);
+ }else v17TikTokFallback(slide,'manual');
+ return frame;
 }
 async function v17CopyTikTokDiagnostic(slide){
  const frame=slide?.querySelector('iframe'),url=frame?.src?new URL(frame.src):null;
@@ -3267,6 +3271,8 @@ html:fullscreen{margin:0!important;padding:0!important;overflow:hidden;scrollbar
 </style>
 <style id="oneTikTokPlaybackStatus">
 .oneTikTokStatus{position:absolute;top:76px;left:14px;right:74px;z-index:7;padding:12px;border:1px solid #ffffff30;border-radius:14px;background:#11131ff2;color:#fff;font:13px/1.5 system-ui;box-shadow:0 6px 22px #0005;pointer-events:auto}
+/* Keep recovery actions below the sound control on a full-size feed. */
+#vfeed[data-one-tik-tok-sound="1"]:not(.oneTikTokMini) .oneTikTokStatus{top:calc(112px + env(safe-area-inset-top));max-height:calc(100% - 130px - env(safe-area-inset-top));overflow-y:auto;box-sizing:border-box}
 .oneTikTokStatus[hidden]{display:none}.oneTikTokStatus p{margin:0 0 10px}.oneTikTokStatus>div{display:flex;flex-wrap:wrap;gap:7px}.oneTikTokStatus button{min-height:44px;padding:8px 11px;border:1px solid #a786dc;border-radius:10px;background:#392851;color:#fff;font:600 12px system-ui;cursor:pointer}.oneTikTokStatus button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .vslide[data-tt-native-input="1"] .oneTapPlayback,.vslide[data-tt-manual="1"] .vslidePlay{display:none!important}
 </style>

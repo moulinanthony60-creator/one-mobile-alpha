@@ -99,7 +99,10 @@ with sync_playwright() as p:
     page.wait_for_timeout(1700)
     assert page.evaluate("slides[2].dataset.active==='1' && !v17TikTokIsUnavailable(v17ItemById(slides[2].dataset.id))")
     assert page.locator('iframe').count()==1
-    page.get_by_role('button',name='Réessayer',exact=True).click()
+    assert page.get_by_role('button',name='Réessayer',exact=True).count()==0
+    frame.wait_for_function("commands.filter(c=>c==='play').length>=2")
+    old_reader=page.locator('.vslide[data-active="1"] iframe').element_handle()
+    page.wait_for_function("old=>!old.isConnected",arg=old_reader)
     page.wait_for_function("slides[2].querySelector('iframe')?.dataset.oneReady==='1'")
     frame = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2]))
     frame.wait_for_function("commands.includes('play')")
