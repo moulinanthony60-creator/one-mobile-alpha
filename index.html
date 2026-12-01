@@ -763,8 +763,8 @@ function oneTikTokRotation(){
  oneTikTokSession={signature,head:ranked[0]?.x.tiktokId,scores,history,committed:false};
  return oneTikTokSession;
 }
-function personalScore(x){
- if(x?.p==='tiktok')return oneTikTokRotation().scores.get(x.tiktokId)??oneBasePersonalScore(x);
+function personalScore(x,rotation){
+ if(x?.p==='tiktok')return (rotation??oneTikTokRotation()).scores.get(x.tiktokId)??oneBasePersonalScore(x);
  return oneBasePersonalScore(x);
 }
 function oneCommitTikTokHead(arr){
@@ -1017,12 +1017,13 @@ function v17StepSlide(slide,direction,automatic=false){
  if(!automatic)v17TikTokAutoSkips=0;
  target.scrollIntoView({behavior:'auto',block:'start'});v17ActivateSlide(target);
 }
-function v17TikTokNativePlayer(slide,autoRetry=false){
+function v17TikTokNativePlayer(slide,autoRetry=false,freshDocument=false){
  const x=v17ItemById(slide?.dataset.id),media=slide?.querySelector('.vslideMedia');
  if(!x||!media||slide.getAttribute('data-active')!=='1')return;
  v17ClearTikTokTimers(slide);
  const src=v17PlayerUrl(x);if(!src)return;
  const url=new URL(src);
+ if(freshDocument)url.searchParams.set('one_retry',String(Date.now()));
  for(const key of ['controls','progress_bar','play_button','volume_control','fullscreen_button'])url.searchParams.set(key,'1');
  url.searchParams.set('autoplay','1');url.searchParams.set('muted',v17TikTokMutedChoice?'1':'0');
  media.querySelectorAll('iframe').forEach(frame=>{v17SendTikTok(frame,'pause');frame.remove();});
@@ -1366,7 +1367,7 @@ function v17ActivateSlide(slide){
   setTimeout(()=>v17ApplySound(slide),80);setTimeout(()=>v17ApplySound(slide),280);setTimeout(()=>v17ApplySound(slide),700);
  };
  if(!f.isConnected)media.appendChild(f);
- if(x.p==='tiktok'){if(f.dataset.onePreloadError==='1001')v17TikTokFallback(slide,'invalid');else{v121ArmTikTokVisualWatch(slide);v17ResumeTikTokFrame(slide);if(f.dataset.oneLoaded==='1'&&f.dataset.onePlayPending==='1')v17WatchTikTokAutoplay(slide,f);}v120PrewarmAround(slide);}else media.classList.add('playing');
+ if(x.p==='tiktok'){if(f.dataset.onePreloadError==='1001')v17TikTokFallback(slide,'invalid');else{v121ArmTikTokVisualWatch(slide,true);v17ResumeTikTokFrame(slide);if(f.dataset.oneLoaded==='1'&&f.dataset.onePlayPending==='1')v17WatchTikTokAutoplay(slide,f);}v120PrewarmAround(slide);}else media.classList.add('playing');
  const img=media.querySelector('img'); if(img&&x.p!=='tiktok')img.style.opacity='0';
  const play=media.querySelector('.vslidePlay'); if(play)play.style.display='none';
  v17ApplySound(slide);learnFromItem(x,'watch');
@@ -1397,28 +1398,42 @@ function v121RevealTikTokFrame(slide){
  media?.classList.add('playing');media?.classList.remove('loading');
 }
 
-function v121ArmTikTokVisualWatch(slide){
+function v121ArmTikTokVisualWatch(slide,restartAtZero=false){
  if(!slide)return;
- slide._ttVisualDeadline=performance.now()+15000;
- if(slide._ttVisualTimer!=null)return;
+ const now=performance.now();
+ if(slide._ttVisualTimer!=null){
+  if(slide.dataset.ttTimeAdvanced==='1')slide._ttVisualDeadline=now+15000;
+  return;
+ }
+ slide._ttVisualDeadline=now+15000;
  const frame=slide.querySelector('iframe');
  let awaitingDocument=frame?.dataset.onePlayPending==='1'&&frame.dataset.oneLoaded!=='1'&&frame.dataset.oneReady!=='1';
+ // Only the original reader of this activation gets a fresh start. Leave warmed neighbours in place.
+ const restartAt=restartAtZero?now+6500:null;
  function check(){
   slide._ttVisualTimer=null;
   if(document.hidden||!slide.isConnected||slide.getAttribute('data-active')!=='1'||slide.querySelector('iframe')!==frame||slide.dataset.oneUserPaused==='1')return;
-  const remaining=slide._ttVisualDeadline-performance.now();
+  const now=performance.now(),remaining=slide._ttVisualDeadline-now;
   if(remaining>0){
    if(awaitingDocument&&frame.dataset.onePlayPending==='1'&&!frame.dataset.oneLoaded&&!frame.dataset.oneReady&&!frame.dataset.onePreloadError&&!slide.dataset.ttState&&frame._oneTTLastTime==null){
     // The command listener can exist while another resource still holds up the iframe load event.
     v17SendTikTok(frame,v17TikTokMutedChoice?'mute':'unMute',undefined,true);
     v17SendTikTok(frame,'play',undefined,true);
    }
-   awaitingDocument=false;slide._ttVisualTimer=setTimeout(check,remaining);return;
+   awaitingDocument=false;
+   if(restartAt!==null&&now>=restartAt&&slide.dataset.ttTimeAdvanced!=='1'&&
+    !(frame._oneTTLastTime>0)&&slide.dataset.ttState!=='2'&&slide.dataset.ttNativeInput!=='1'&&!frame.dataset.onePreloadError&&
+    window.navigator?.onLine!==false&&document.getElementById('vfeed')?.classList.contains('show')&&!slide.querySelector('.oneTikTokStatus')){
+    const deadline=slide._ttVisualDeadline;
+    oneTTTrace('nouveau lecteur après démarrage bloqué',slide,frame,{etat:slide.dataset.ttState||null});
+    if(v17TikTokNativePlayer(slide,true,true)){slide._ttVisualDeadline=deadline;return;}
+   }
+   slide._ttVisualTimer=setTimeout(check,restartAt!==null&&now<restartAt?Math.min(remaining,restartAt-now):remaining);return;
   }
   oneTTTrace('lecture sans progression',slide,frame,{time:frame?._oneTTLastTime??null});
   v17TikTokFallback(slide,'slow');
  }
- slide._ttVisualTimer=setTimeout(check,awaitingDocument?3000:15000);
+ slide._ttVisualTimer=setTimeout(check,awaitingDocument?3000:restartAt!==null?6500:15000);
 }
 window.addEventListener('message',e=>{
  const d=e.data;if(e.origin!=='https://www.tiktok.com'||!d||d['x-tiktok-player']!==true)return;
@@ -1856,7 +1871,11 @@ document.getElementById('queueNext').onclick=()=>{if(state.queueIndex>=0&&state.
 document.getElementById('closePlayer').onclick=()=>{document.getElementById('playerModal').classList.remove('show');document.getElementById('videoWrap').innerHTML=''};
 document.getElementById('playerModal').onclick=e=>{if(e.target.id==='playerModal'){e.currentTarget.classList.remove('show');document.getElementById('videoWrap').innerHTML=''}};
 function oneMixCreators(arr,scope=state.filter){
- const seen=new Set();const pending=arr.filter(x=>{const id=String(x.id);if(state.disliked.has(id)||seen.has(id))return false;seen.add(id);return true;}).sort((a,b)=>(personalScore(b)+oneSessionRand(scope+':'+b.id)*60)-(personalScore(a)+oneSessionRand(scope+':'+a.id)*60));
+ const seen=new Set();const pending=arr.filter(x=>{const id=String(x.id);if(state.disliked.has(id)||seen.has(id))return false;seen.add(id);return true;});
+ // The catalogue is stable during this sort. Build its rotation once before scoring the candidates.
+ const rotation=pending.some(x=>x.p==='tiktok')?oneTikTokRotation():null;
+ const scores=new Map(pending.map(x=>[x,personalScore(x,rotation)+oneSessionRand(scope+':'+x.id)*60]));
+ pending.sort((a,b)=>scores.get(b)-scores.get(a));
  const out=[],recent=[];const key=x=>x.p+':'+oneCreatorName(x.creator||x.channelId||x.id);
  while(pending.length){let pick=pending.findIndex(x=>!recent.includes(key(x)));if(pick<0)pick=pending.findIndex(x=>key(x)!==recent[recent.length-1]);if(pick<0)pick=0;const x=pending.splice(pick,1)[0];out.push(x);recent.push(key(x));if(recent.length>2)recent.shift();}
  return out;

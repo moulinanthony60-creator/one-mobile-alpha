@@ -1123,8 +1123,34 @@ test('a cold player at zero retries once, retaining audio and exposing retry if 
   const delay=state==='playing'?500:3500;
   for(let i=0;i<5;i++){r.message(f,'onCurrentTime',{currentTime:0,duration:82});r.tick(delay/5);}
   assert.equal(count(),2,state);assert(!f.messages.some(m=>m.data.type==='mute'));assert.equal(r.frame(s),f);
-  r.tick(4500);assert(r.button(s,'Réessayer'));r.tick(16000);assert.equal(count(),2);
+  r.tick(4500);
+  if(state==='playing')assert(r.button(s,'Réessayer'));
+  else{assert.notEqual(r.frame(s),f);assert.equal(new URL(r.frame(s).src).searchParams.get('muted'),'0');}
+  r.tick(16000);assert(r.button(s,'Réessayer'));assert.equal(count(),2);
   r.context.ONETikTokPreload.stop();
+ }
+});
+test('an unresponsive foreground document restarts once, preserving the neighbour, choice and original deadline',()=>{
+ for(const pref of ['0','1']){
+  const r=setup(3,pref),[s,next]=r.slides;r.context.v17ActivateSlide(s);
+  const old=r.frame(s),neighbour=r.frame(next);r.tick(3000);r.tick(3500);
+  const fresh=r.frame(s);assert.notEqual(fresh,old);assert.equal(r.frame(next),neighbour);
+  assert.equal(new URL(fresh.src).searchParams.get('muted'),pref);assert(new URL(fresh.src).searchParams.has('one_retry'));
+  r.message(old,'onPlayerReady');r.tick(3000);r.tick(5499);assert.equal(r.status(s),null);
+  r.tick(1);assert.equal(r.frame(s),fresh);assert(r.button(s,'Réessayer'));
+ }
+});
+test('a startup restart leaves hidden, departed, offline, paused and responsive players alone',()=>{
+ for(const mode of ['progress','hidden','departed','offline','pause','native','positive time']){
+  const r=setup(),s=r.slides[0];r.context.v17ActivateSlide(s);const f=r.frame(s);
+  if(mode==='progress')r.playing(f);
+  if(mode==='hidden')r.document.hidden=true;
+  if(mode==='departed')r.context.v17ActivateSlide(r.slides[1]);
+  if(mode==='offline')r.context.navigator={onLine:false};
+  if(mode==='pause')s.dataset.oneUserPaused='1';
+  if(mode==='native')r.context.v17ShowTikTokControls(s);
+  if(mode==='positive time')r.message(f,'onCurrentTime',{currentTime:.15});
+  r.tick(3000);r.tick(3500);assert.equal(r.frame(s),f,mode);
  }
 });
 test('a reader that arrives after the slow panel can still recover when it reports buffering at zero',()=>{
