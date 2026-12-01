@@ -461,7 +461,7 @@ test('a deliberate native mute carries forward and overrides an older unmuted pl
   r.playing(first);r.message(first,'onMute',true);r.message(first,'onMute',false);
   const next=r.frame(r.slides[1]);r.message(next,'onPlayerReady');r.message(next,'onMute',true);
   r.context.v17ActivateSlide(r.slides[1]);r.playing(next);r.message(next,'onMute',false);
-  r.document.activeElement=next;r.context.navigator={userActivation:{isActive:true}};r.tick(2100);
+  r.slides[1].dataset.ttNativeInput='1';r.document.activeElement=next;r.context.navigator={userActivation:{isActive:true}};r.tick(2100);
   r.message(next,'onMute',true);assert.equal(r.storage.get('one_tiktok_sound_v4'),'1');
   const unmuteCount=first.messages.filter(m=>m.data.type==='unMute').length;
   r.context.v17ActivateSlide(r.slides[0]);r.playing(first);
@@ -567,6 +567,30 @@ test('after native unmute: recorded TikTok startup sequence cannot persist its a
   r.message(f,'onMute',true);
   assert.equal(r.storage.get('one_tiktok_sound_v4'),'0','Unsolicited mute cannot change the preference');
   assert.equal(f.messages.filter(m=>m.data.type==='unMute').length,2);
+});
+test('a silent promoted reader rebuilds only on confirmed silence and restores its position',()=>{
+ const r=setup(5,'0');r.context.v17ActivateSlide(r.slides[0]);const s=r.slides[1],f=r.frame(s);
+ r.message(f,'onPlayerReady');r.context.v17ActivateSlide(s);r.playing(f);
+ r.message(f,'onMute',false);r.message(f,'onVolumeChange',0);r.tick(180);
+ assert.equal(f.messages.at(-1).data.type,'unMute');r.tick(900);
+ const fresh=r.frame(s);assert.notEqual(fresh,f);assert.equal(new URL(fresh.src).searchParams.get('muted'),'0');
+ r.message(fresh,'onPlayerReady');assert.deepEqual(fresh.messages.map(m=>m.data.type),['unMute','seekTo','play']);
+ assert.equal(fresh.messages[1].data.value,.5);r.playing(fresh);r.message(fresh,'onVolumeChange',0);r.tick(2000);assert.equal(r.frame(s),fresh);
+});
+test('a swipe remute cannot persist mute and a delayed audio repair respects mute, pause, swipe and tab visibility',()=>{
+ for(const mode of ['mute','pause','swipe','hidden','restored']){
+  const r=setup(5,'0');r.context.v17ActivateSlide(r.slides[0]);const s=r.slides[1],f=r.frame(s);
+  r.message(f,'onPlayerReady');r.context.v17ActivateSlide(s);r.playing(f);r.message(f,'onMute',false);
+  r.document.activeElement=f;r.context.navigator={userActivation:{isActive:true}};
+  r.message(f,'onMute',true);assert.equal(r.storage.get('one_tiktok_sound_v4'),'0');
+  if(mode==='mute')r.context.v1815TikTokSound(s,false);
+  if(mode==='pause')s.dataset.oneUserPaused='1';
+  if(mode==='swipe')r.context.v17ActivateSlide(r.slides[2]);
+  if(mode==='hidden')r.document.hidden=true;
+  if(mode==='restored')r.message(f,'onMute',false);
+  const count=f.messages.length;r.tick(180);r.tick(900);assert.equal(r.frame(s),f);
+  assert(!f.messages.slice(count).some(m=>m.data.type==='unMute'),mode);
+ }
 });
 test('after native unmute: startup audio repair is bounded and inactive players cannot trigger it',()=>{
   const r=withNativeSound(setup(3,'0'));r.context.v17ActivateSlide(r.slides[0]);const s=r.slides[0],f=r.frame(s);
