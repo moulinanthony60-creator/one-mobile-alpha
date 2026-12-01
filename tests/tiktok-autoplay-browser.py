@@ -87,7 +87,7 @@ if(apiEnabled&&window.fixtureZero!=='document'){if(delayedReady)setTimeout(()=>s
 with sync_playwright() as p:
     browser = p.chromium.launch(args=['--autoplay-policy=document-user-activation-required',
         '--disable-features=PreloadMediaEngagementData,MediaEngagementBypassAutoplayPolicies'])
-    for scenario in ('muted','refused','no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume','zero_playing','zero_buffering','zero_metadata','zero_document','zero_interruption','zero_rebuild','late_audio','zero_volume'):
+    for scenario in ('muted','refused','no_api','entry_sound','late_ready_sound','sound_button','buffered_sound','stalled_resume','zero_playing','zero_buffering','zero_metadata','zero_document','zero_interruption','zero_rebuild','zero_silent','zero_waiting','late_audio','zero_volume'):
         swipe_audio=scenario in ('late_audio','zero_volume')
         zero=scenario.startswith('zero_')
         audible=scenario=='refused'
@@ -122,7 +122,11 @@ with sync_playwright() as p:
                     flag='<script>window.fixtureDelayedReady=true</script>'
                 if zero and '/'+ids[0]+'?' in url:
                     first_requests.append(url)
-                    if scenario!='zero_rebuild' or len(first_requests)==1:
+                    if scenario in ('zero_silent','zero_waiting') and len(first_requests)==1:
+                        # One embed never responds. The other acknowledges play but its clock stays at zero.
+                        script="addEventListener('message',e=>{if(e.data.type==='play')parent.postMessage({'x-tiktok-player':true,type:'onStateChange',value:3},'https://one.test')})" if scenario=='zero_waiting' else ''
+                        request.fulfill(status=200,content_type='text/html',body='<script>'+script+'</script>');return
+                    if scenario not in ('zero_rebuild','zero_silent','zero_waiting') or len(first_requests)==1:
                         flag='<script>window.fixtureZero='+json.dumps(scenario[5:])+'</script>'
                     if scenario=='zero_document':
                         flag+='<img src="/pending-cover">'
@@ -162,8 +166,8 @@ with sync_playwright() as p:
             assert inspect("!fixtureReports['"+ids[0]+"'].commands.includes('mute')")
             page.get_by_role('button',name='Activer le son TikTok',exact=True).click()
         wait("slides[0].dataset.ttTimeAdvanced==='1' && fixtureReports['"+ids[0]+"']?.time>.4")
-        if scenario in ('zero_interruption','zero_rebuild'):
-            assert len(first_requests)==(2 if scenario=='zero_rebuild' else 1)
+        if scenario in ('zero_interruption','zero_rebuild','zero_silent','zero_waiting'):
+            assert len(first_requests)==(1 if scenario=='zero_interruption' else 2)
             assert inspect("slides[0].querySelector('.oneTikTokStatus')===null")
         if scenario=='zero_document':
             assert len(pending_covers)==1
@@ -181,7 +185,7 @@ with sync_playwright() as p:
             assert first['commands'].count('play')==2 and 'unMute' in first['commands']
         else:
             assert first['refusals']==[]
-            assert first['commands'].count('play')==(2 if zero and scenario not in ('zero_document','zero_rebuild') else 1)
+            assert first['commands'].count('play')==(2 if zero and scenario not in ('zero_document','zero_rebuild','zero_silent','zero_waiting') else 1)
             assert ('unMute' in first['commands']) is (swipe_audio or zero or scenario in ('entry_sound','late_ready_sound','buffered_sound'))
             assert inspect("new URL(slides[0].querySelector('iframe').src).searchParams.get('muted')")==('0' if swipe_audio or zero or scenario in ('entry_sound','late_ready_sound','buffered_sound') else '1')
         assert first['muted'] is (not swipe_audio and not audible and not zero and scenario not in ('entry_sound','late_ready_sound','buffered_sound')) and first['paused'] is False and first['activated'] is False
