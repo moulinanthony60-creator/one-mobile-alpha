@@ -168,6 +168,8 @@ with sync_playwright() as p:
         wait("slides[0].dataset.ttTimeAdvanced==='1' && fixtureReports['"+ids[0]+"']?.time>.4")
         if scenario in ('zero_interruption','zero_rebuild','zero_silent','zero_waiting'):
             assert len(first_requests)==(1 if scenario=='zero_interruption' else 2)
+            if scenario=='zero_rebuild':
+                assert 'one_retry=' in first_requests[1], 'Network recovery must refresh the failed document'
             assert inspect("slides[0].querySelector('.oneTikTokStatus')===null")
         if scenario=='zero_document':
             assert len(pending_covers)==1

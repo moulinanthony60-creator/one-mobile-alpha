@@ -1221,6 +1221,29 @@ test('active authentication failure stops warmup and never becomes a catalogue w
  assert.equal(r.document.querySelectorAll('iframe').length,1);assert.equal(r.context.v17TikTokIsUnavailable(r.items.get(s.dataset.id)),false);
  assert.equal(s.dataset.active,'1');r.warming.stop();
 });
+test('a lone startup abort resumes the same clip and refreshes the document at most once',()=>{
+ for(const pref of ['0','1']){
+  const r=recoverySetup(pref),s=r.slides[0];r.context.v17ActivateSlide(s);
+  const old=r.frame(s),next=r.frame(r.slides[1]);r.message(old,'onError',1);
+  r.tick(449);assert.equal(r.frame(r.slides[1]),next);
+  r.tick(1);assert.equal(r.frame(s),old);assert.equal(old.messages.at(-1).data.type,'play');
+  r.tick(2500);const fresh=r.frame(s),url=new URL(fresh.src);assert.notEqual(fresh,old);
+  assert.equal(url.pathname,new URL(old.src).pathname);assert(url.searchParams.has('one_retry'));
+  assert.equal(url.searchParams.get('muted'),pref);r.message(fresh,'onError',1);r.tick(450);
+  assert.equal(r.frame(s),fresh);assert(r.button(s,'Réessayer'));assert.equal(r.scrolls.length,0);
+ }
+});
+test('a network retry retains only a parked, decoded neighbour for the following swipe',()=>{
+ const r=preloadSetup(),s=r.slides[2],f=r.frame(s),next=r.frame(r.slides[3]);
+ r.playing(f);r.message(next,'onPlayerReady');r.message(next,'onCurrentTime',{currentTime:.15});
+ assert.equal(next.dataset.oneWarm,'1');assert.notEqual(next.dataset.oneWarming,'1');
+ const plays=next.messages.filter(m=>m.data.type==='play').length;
+ r.message(f,'onPlayerError',{errorCode:3001});r.context.v120PrewarmAround(s);
+ assert.equal(r.frame(r.slides[3]),next);assert.equal(r.frame(r.slides[4]),null);
+ assert.equal(next.messages.filter(m=>m.data.type==='play').length,plays);
+ r.context.v17StepSlide(s,1);assert.equal(r.frame(r.slides[3]),next);assert.equal(next.srcWrites,1);
+ r.warming.stop();
+});
 test('phone replay: legacy abort then INVALID_VIDEO keeps the next ready players through rapid swipes',()=>{
  const r=recoverySetup();r.context.v17ActivateSlide(r.slides[0]);const bad=r.frame(r.slides[0]),next=r.frame(r.slides[1]),second=r.frame(r.slides[2]);
  r.message(next,'onPlayerReady');r.message(second,'onPlayerReady');
