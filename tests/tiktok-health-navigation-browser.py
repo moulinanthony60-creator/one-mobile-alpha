@@ -1,159 +1,68 @@
-"""Production player functions plus the real navigation guard, with mocked TikTok."""
-import json
-from pathlib import Path
+"""One mobile session on the deployed website. This test-only branch is never merged."""
 from playwright.sync_api import sync_playwright
-
-ROOT = Path(__file__).resolve().parents[1]
-html = (ROOT/'index.html').read_text()
-player = html[html.index('function v17Escape('):html.index('function v17SetupObserver(')]
-ids = [str(7000000000000000000+i) for i in range(8)]
-fixture = '''<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>
-body{margin:0}#vfeedScroller{height:600px;overflow-y:auto;scroll-snap-type:y mandatory;scroll-behavior:smooth}
-.vslide{height:600px;scroll-snap-align:start}.vslideMedia{position:relative;height:100%}iframe{width:100%;height:100%;border:0}
-</style><section id="vfeed" class="show"><div id="vfeedScroller">'''
-fixture += ''.join(f'<article class="vslide" data-platform="tiktok" data-id="tt_ext_{key}"><div class="vslideMedia"><img><button class="vslidePlay">▶</button></div></article>' for key in ids)
-fixture += '</div></section>'
-# Use the real panel positioning so a click exercises the actual retry control.
-panel_start = html.index('.oneTikTokStatus{')
-fixture = fixture.replace('</style>', html[panel_start:html.index('</style>',panel_start)]+'</style>',1)
-
+import time, json, statistics, urllib.request
+URL = 'https://one-officiel.fr/'
+# Wait for the deployed version before opening a fresh browser session.
+for attempt in range(50):
+    try:
+        req=urllib.request.Request(URL+'sw.js?verify=startup'+str(attempt), headers={'Cache-Control':'no-cache'})
+        with urllib.request.urlopen(req,timeout=10) as res:
+            if b'v274-tiktok-network-retry' in res.read():break
+    except OSError:pass
+    time.sleep(5)
+else:raise RuntimeError('The deployed service worker could not be verified')
+print('DEPLOYED v274-tiktok-network-retry',flush=True)
+init="""(()=>{
+ if(location.origin==='https://www.tiktok.com'&&window!==top){
+  setInterval(()=>{let v=document.querySelector('video');if(v)parent.postMessage({oneTestMedia:{t:v.currentTime,muted:v.muted,vol:v.volume,paused:v.paused,ready:v.readyState,audio:v.webkitAudioDecodedByteCount}},'https://one-officiel.fr')},120)
+ }else if(location.origin==='https://one-officiel.fr'&&window===top){
+  window.oneTestRecords=new WeakMap();addEventListener('message',e=>{if(e.origin==='https://www.tiktok.com'&&e.data?.oneTestMedia)oneTestRecords.set(e.source,{...e.data.oneTestMedia,at:performance.now()})})
+ }
+})()"""
+expr="""(()=>{const s=document.querySelector('.vslide[data-active="1"]');if(!s)return {};const f=s.querySelector('iframe')?.contentWindow;return {id:s.dataset.id,next:s.nextElementSibling?.dataset.id,adv:s.dataset.ttTimeAdvanced,state:s.dataset.ttState,panel:s.querySelector('.oneTikTokStatus')?.dataset.reason,now:performance.now(),v:f&&oneTestRecords.get(f)}})()"""
 with sync_playwright() as p:
-    browser = p.chromium.launch()
-    context = browser.new_context(viewport={'width':390,'height':844})
-    # Synthetic cookie only: every request in this context is fulfilled/aborted
-    # below, so it is never sent to TikTok or any external server.
-    context.add_cookies([{'name':'one_tiktok_test','value':'old-session','domain':'www.tiktok.com',
-                         'path':'/','secure':True,'sameSite':'None','partitionKey':'https://one.test'}])
-    page = context.new_page()
-    errors = []
-    page.on('pageerror', lambda error: errors.append(str(error)))
-    def route(request):
-        url = request.request.url
-        if url == 'https://one.test/':
-            request.fulfill(status=200,content_type='text/html',body=fixture)
-        elif url.startswith('https://one.test/ui/'):
-            name = url.split('/ui/')[1].split('?')[0]
-            request.fulfill(status=200,content_type='text/javascript; charset=utf-8',body=(ROOT/'ui'/name).read_text())
-        elif url.startswith('https://www.tiktok.com/player/v1/'):
-            request.fulfill(status=200,content_type='text/html',body="<script>window.commands=[];addEventListener('message',e=>{if(e.source===parent&&e.data?.['x-tiktok-player']===true)commands.push(e.data.type)});parent.postMessage({'x-tiktok-player':true,type:'onPlayerReady'},'*')</script>")
-        else:
-            request.abort()
-    page.route('**/*',route)
-    page.goto('https://one.test/')
-    with page.expect_event('framenavigated', predicate=lambda frame: frame.url.startswith('https://www.tiktok.com/player/v1/'+ids[0])) as loaded:
-        page.evaluate('''id=>{
-          localStorage.setItem('one-test-data','keep');
-          const f=document.createElement('iframe');f.id='cookie-control';
-          f.src='https://www.tiktok.com/player/v1/'+id;document.body.append(f);
-        }''',ids[0])
-    control = loaded.value
-    control.wait_for_function("document.cookie.includes('one_tiktok_test=old-session')")
-    page.locator('#cookie-control').evaluate('(f)=>f.remove()')
-    page.evaluate('''ids=>{
-      window.v17ActiveId='';window.v17Muted=true;window.v17Volume=50;window.v17TwitchPlayers={};
-      const items=new Map(ids.map(id=>['tt_ext_'+id,{id:'tt_ext_'+id,p:'tiktok',tiktokId:id,creator:'Test',tiktokPlayable:true}]));
-      window.v17ItemById=id=>items.get(String(id));window.platformName=p=>p;
-      window.v1814NativeMuted=()=>true;window.v1814SoundAllowed=()=>true;
-      window.v1814RememberSoundGesture=()=>{};window.toast=()=>{};window.learnFromItem=()=>{};
-      window.traces=[];window.oneTTTrace=event=>traces.push(event);
-    }''',ids)
-    page.add_script_tag(content=player)
-    # Use the real loader, so global function binding and script order are covered.
-    page.add_script_tag(content=(ROOT/'ui/tiktok-availability.js').read_text())
-    page.wait_for_function('!!window.ONETikTokNavigation && !!window.ONETikTokPreload')
-    page.evaluate('''()=>{
-      window.slides=[...document.querySelectorAll('.vslide')];
-      v17ActivateSlide(slides[2]);v17RememberTikTokUnavailable(slides[3]);
-      v17ActivateSlide(slides[3]);window.keptFrame=slides[4].querySelector('iframe');
-      window.initialCount=traces.filter(x=>x==='création préchargement').length;
-    }''')
-    for _ in range(12):
-        page.evaluate('v17ActivateSlide(slides[3])')
-        page.wait_for_timeout(80)
-    assert page.evaluate("slides[4].dataset.active==='1' && slides[4].querySelector('iframe')===keptFrame")
-    assert page.evaluate("traces.filter(x=>x==='création préchargement').length===initialCount")
-    assert page.evaluate("Math.abs(document.getElementById('vfeedScroller').scrollTop-slides[4].offsetTop)<2")
-    page.locator('#vfeedScroller').dispatch_event('pointerdown')
-    page.evaluate('v17ActivateSlide(slides[3])')
-    for _ in range(12):
-        page.evaluate('v17ActivateSlide(slides[3])')
-    assert page.evaluate("slides[2].dataset.active==='1'")
-    assert page.evaluate("Math.abs(document.getElementById('vfeedScroller').scrollTop-slides[2].offsetTop)<2")
-    assert page.locator('iframe').count()==4
-    # A parked former active frame can retain autoplay=1 in its URL; it must be muted and paused.
-    assert page.evaluate("[...document.querySelectorAll('.vslide:not([data-active=\"1\"]) iframe')].every(f=>f.dataset.onePreload==='1')")
-    for background in [f for f in page.frames if '/player/v1/' in f.url and not f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2])]:
-        background.wait_for_function('window.commands')
-        # A previous active video may have played; after parking it must be paused.
-        if background.frame_element().get_attribute('data-one-warming')=='1':
-            assert background.evaluate("!commands.includes('unMute')")
-        else:
-            assert background.evaluate('commands.slice(-2)')==['mute','pause']
-    # A real TikTok-origin playback error must not trigger automatic navigation.
-    frame = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2]))
-    assert frame.evaluate('window.credentialless') is False
-    assert page.evaluate("[...document.querySelectorAll('#vfeed iframe')].every(f=>!f.hasAttribute('credentialless'))")
-    assert 'one_tiktok_test=old-session' in frame.evaluate('document.cookie')
-    assert page.evaluate("localStorage.getItem('one-test-data')")=='keep'
-    frame.evaluate("parent.postMessage({'x-tiktok-player':true,type:'onPlayerError',value:{errorCode:3001,errorType:'PLAYBACK_ERROR'}},'*')")
-    page.wait_for_timeout(1700)
-    assert page.evaluate("slides[2].dataset.active==='1' && !v17TikTokIsUnavailable(v17ItemById(slides[2].dataset.id))")
-    assert page.locator('iframe').count()==1
-    assert page.get_by_role('button',name='Réessayer',exact=True).count()==0
-    frame.wait_for_function("commands.filter(c=>c==='play').length>=2")
-    old_reader=page.locator('.vslide[data-active="1"] iframe').element_handle()
-    page.wait_for_function("old=>!old.isConnected",arg=old_reader)
-    page.wait_for_function("slides[2].querySelector('iframe')?.dataset.oneReady==='1'")
-    frame = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2]))
-    frame.wait_for_function("commands.includes('play')")
-    assert frame.evaluate('window.credentialless') is False
-    assert 'one_tiktok_test=old-session' in frame.evaluate('document.cookie')
-    assert frame.evaluate('commands')==['unMute','play']
-    assert page.locator('iframe').count()==1
-    frame.evaluate("parent.postMessage({'x-tiktok-player':true,type:'onStateChange',value:1},'*');parent.postMessage({'x-tiktok-player':true,type:'onCurrentTime',value:{currentTime:0}},'*')")
-    page.wait_for_timeout(250)
-    frame.evaluate("parent.postMessage({'x-tiktok-player':true,type:'onCurrentTime',value:{currentTime:.25}},'*')")
-    page.wait_for_function("document.querySelectorAll('#vfeed iframe').length===3")
-    page.evaluate('v120PrewarmAround(slides[2]);v124PreloadTikTokSlide(slides[4])')
-    assert page.locator('iframe').count()==3
-    # Real cross-origin messages warm only one existing muted neighbour at a time.
-    page.wait_for_function("slides[4].querySelector('iframe')?.dataset.oneWarming==='1'")
-    warm = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[4]))
-    warm.wait_for_function("new URL(location.href).searchParams.get('autoplay')==='1' || commands.includes('play')")
-    assert 'unMute' not in warm.evaluate('commands')
-    warm.evaluate("parent.postMessage({'x-tiktok-player':true,type:'onCurrentTime',value:{currentTime:.1}},'*')")
-    page.wait_for_function("slides[4].querySelector('iframe')?.dataset.oneWarm==='1'")
-    warm.wait_for_function("commands.at(-1)==='pause'")
-    assert page.evaluate("slides[4].dataset.ttTimeAdvanced!=='1'")
-    assert page.locator('iframe').count()==4
-    # Swipe promotes the same ready iframe and starts it once, without enabling sound before a native user choice.
-    page.wait_for_function("slides[4].querySelector('iframe')?.dataset.oneReady==='1'")
-    page.evaluate('window.promoted=slides[4].querySelector("iframe");v17StepSlide(slides[2],1)')
-    assert page.evaluate("slides[4].dataset.active==='1' && slides[4].querySelector('iframe')===promoted")
-    promoted = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[4]))
-    promoted.wait_for_function("commands.includes('play')")
-    assert promoted.evaluate("commands.slice(-2)")==['unMute','play']
-    page.evaluate('v17StepSlide(slides[4],-1)')
-    frame = next(f for f in page.frames if f.url.startswith('https://www.tiktok.com/player/v1/'+ids[2]))
-    page.evaluate('window.readyAfterBad=slides[4].querySelector("iframe")')
-    # Exact phone ordering: legacy abort, followed by the typed unavailable error.
-    frame.evaluate("parent.postMessage({'x-tiktok-player':true,type:'onError',value:1},'*');parent.postMessage({'x-tiktok-player':true,type:'onPlayerError',value:{errorCode:1001,errorType:'INVALID_VIDEO'}},'*')")
-    page.wait_for_function("!!slides[2].querySelector('.oneTikTokStatus')")
-    page.wait_for_timeout(1700)
-    assert page.evaluate("slides[2].dataset.active==='1'")
-    assert page.locator('iframe').count()==2
-    assert page.evaluate("slides[4].querySelector('iframe')===readyAfterBad")
-    assert 'Passage' not in page.locator('.oneTikTokStatus').inner_text()
-    page.get_by_role('button',name='Vidéo suivante',exact=True).click()
-    page.wait_for_function("slides[4].querySelector('iframe')?.dataset.oneReady==='1'")
-    assert 2<=page.locator('iframe').count()<=4
-    assert page.evaluate("slides[4].querySelector('iframe')===readyAfterBad")
-    assert not errors, errors
+    browser=p.chromium.launch(args=['--autoplay-policy=document-user-activation-required','--disable-features=PreloadMediaEngagementData,MediaEngagementBypassAutoplayPolicies'])
+    ctx=browser.new_context(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+    ctx.add_init_script(init)
+    page=ctx.new_page()
+    page.goto(URL,wait_until='domcontentloaded',timeout=90000)
+    page.wait_for_function('window.ONETikTokPreload && tiktokItems.length>=31',timeout=60000)
+    cd=ctx.new_cdp_session(page)
+    def read():
+        r=cd.send('Runtime.evaluate',{'expression':expr,'returnByValue':True,'userGesture':False})
+        if 'exceptionDetails' in r:raise RuntimeError(str(r))
+        return r['result'].get('value') or {}
+    page.evaluate("""()=>{const ids=['7682075083036183840','7659839277253102881'];const mix=oneMixCreators;oneMixCreators=(items,scope)=>{const a=mix(items,scope);if(scope!=='tiktok')return a;return [...ids.map(id=>a.find(x=>x.tiktokId===id)).filter(Boolean),...a.filter(x=>!ids.includes(x.tiktokId))]};window.testErrors=[];addEventListener('message',e=>{if(e.origin==='https://www.tiktok.com'&&['onError','onPlayerError'].includes(e.data?.type)){const f=[...document.querySelectorAll('.vslide iframe')].find(f=>f.contentWindow===e.source);testErrors.push([f?.closest('.vslide').dataset.id,e.data.type,e.data.value])}})}""")
+    assert page.evaluate("ONETikTokAvailability.isHidden('7682075083036183840') && !tiktokItems.some(x=>x.tiktokId==='7682075083036183840')")
+    print('INVALID_EXCLUDED',flush=True)
+    page.get_by_text('TikTok',exact=True).filter(visible=True).first.tap()
+    results=[]
+    for n in range(31):
+        prev=read()
+        if n:
+            box=page.locator('#vfeedScroller').bounding_box()
+            for i in range(7):
+                y=box['y']+box['height']*(.79-.56*i/6)
+                cd.send('Input.dispatchTouchEvent',{'type':'touchStart' if i==0 else 'touchMove','touchPoints':[{'x':box['x']+box['width']*.38,'y':y}]})
+                page.wait_for_timeout(40)
+            cd.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+        start=time.monotonic();last=None;active_id=None;result='timeout';moving=False
+        while time.monotonic()-start<15:
+            s=read();v=s.get('v')
+            if s.get('id') and (not n or s['id']!=prev.get('id')):
+                if active_id!=s['id']:active_id=s['id'];last=None;moving=False
+                if v and s['now']-v['at']<600:
+                    if last and v['at']>last['at'] and v['t']>last['t']+.02 and not v['paused'] and v['ready']>=2 and s.get('adv')=='1':
+                        moving=True
+                        if not v['muted'] and v['vol']>0:result='playing_sound_on';break
+                    last=v
+            page.wait_for_timeout(115)
+        if n and s.get('id')==prev.get('id'):result='no_navigation'
+        elif result=='timeout' and moving:result='playing_sound_unconfirmed'
+        row=dict(n=n,result=result,dt=round(time.monotonic()-start,2),id=s.get('id'),expected=s.get('id')==prev.get('next'),state=s.get('state'),panel=s.get('panel'))
+        if n==0:assert row['id']=='tt_ext_7659839277253102881',row
+        results.append(row);print('SWIPE',json.dumps(row),flush=True);page.wait_for_timeout(550)
+    ok=[r for r in results[1:] if r['result']=='playing_sound_on']
+    print('SWIPE_SUMMARY',json.dumps(dict(opening=results[0]['result'],nav=sum(r['expected'] for r in results[1:]),sound=len(ok),median=statistics.median(r['dt'] for r in ok) if ok else None,failed=[r['n'] for r in results[1:] if r['result']!='playing_sound_on'])),flush=True)
+    print('ERROR_EVENTS',page.evaluate('testErrors'),flush=True)
     browser.close()
-    print('Navigation browser checks passed: standard browser session, bounded muted first-frame warmup in the 2+1 window, rapid recovery without telemetry, legacy abort then 1001 retains the next frame, no automatic skip.')
-
-# The standalone device test uses only synthetic player responses in CI.
-import runpy
-runpy.run_path(str(ROOT/'tests/tiktok-health-simple-browser.py'),run_name='__main__')
-# Also checks the real clean-feed sound control markup and CSS visibility.
-runpy.run_path(str(ROOT/'tests/tiktok-autoplay-browser.py'),run_name='__main__')
