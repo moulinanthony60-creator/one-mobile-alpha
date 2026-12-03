@@ -126,6 +126,8 @@ with sync_playwright() as p:
                         # One embed never responds. The other acknowledges play but its clock stays at zero.
                         script="addEventListener('message',e=>{if(e.data.type==='play')parent.postMessage({'x-tiktok-player':true,type:'onStateChange',value:3},'https://one.test')})" if scenario=='zero_waiting' else ''
                         request.fulfill(status=200,content_type='text/html',body='<script>'+script+'</script>');return
+                    if scenario=='zero_rebuild' and len(first_requests)>1:
+                        assert 'one_retry=' in url, 'A cached error document must be refreshed on network recovery'
                     if scenario not in ('zero_rebuild','zero_silent','zero_waiting') or len(first_requests)==1:
                         flag='<script>window.fixtureZero='+json.dumps(scenario[5:])+'</script>'
                     if scenario=='zero_document':

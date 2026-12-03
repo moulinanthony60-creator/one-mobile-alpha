@@ -6,7 +6,7 @@
  else{
   root.ONETikTokAvailability=api.create(root);
   // Keep the navigation fix separate from playback observation and account code.
-  for(const src of ['ui/tiktok-navigation.js?v=6','ui/tiktok-preload.js?v=2','ui/tiktok-playback-health.js?v=1']){
+  for(const src of ['ui/tiktok-navigation.js?v=7','ui/tiktok-preload.js?v=2','ui/tiktok-playback-health.js?v=1']){
    const script=root.document.createElement('script');script.src=src;script.async=false;
    root.document.head.append(script);
   }
@@ -16,8 +16,9 @@
  const URL='https://raw.githubusercontent.com/moulinanthony60-creator/one-mobile-alpha/one-tiktok-health-data/hidden.json';
  const HEALTH='https://one-tiktok-health.moulinanthony60.workers.dev/health';
  const KEY='one_tiktok_confirmed_withdrawals_v2',PLAYED='one_tiktok_played_v1',WEEK=7*86400000;
- // Retraits du fil ONE approuvés après le contrôle du 27 novembre 2026 (erreur TikTok 1001).
+ // Liens retirés du fil ONE après confirmation de l’erreur TikTok 1001.
  const removedFromFeed=new Set([
+  '7682075083036183840', // INVALID_VIDEO confirmé les 1er et 3 décembre.
   '7652253834600779040','7670826762649062688','7672419749241916693','7672435766714174740',
   '7673982108582284577','7674918395229375752','7677519896552525074','7677950830376422678',
   '7678059833752341793','7679907062259748128','7680260439833365793','7681379916989943073',

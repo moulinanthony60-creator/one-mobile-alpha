@@ -8,6 +8,11 @@ const id='11111111';
 function manifest(){const now=Date.now();return {version:2,withdrawalPolicy:'temporary-v1',generatedAt:new Date(now).toISOString(),entries:[{id,reason:'invalid_video',code:1001,confirmations:3,firstUnavailableAt:new Date(now-13*3600000).toISOString(),lastUnavailableAt:new Date(now-3600000).toISOString(),hiddenUntil:new Date(now+23*3600000).toISOString()}]};}
 function evidence(entries=[]){const now=Date.now();return {ok:true,version:1,policy:'temporary-v1',generatedAt:new Date(now).toISOString(),startedAt:new Date(now-2*86400000).toISOString(),entries};}
 function host(data=manifest(),health=evidence(),offline=false){const storage=new Map();return {localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},fetch:async url=>{if(offline)throw Error('offline');return {ok:true,json:async()=>url.endsWith('/health')?health:data};}};}
+test('the confirmed invalid clip stays out of the feed while the network-only failure stays eligible',()=>{
+ const state=api.create(host());
+ assert.equal(state.isHidden('7682075083036183840'),true);
+ assert.equal(state.isHidden('7659839277253102881'),false);
+});
 test('three spaced explicit errors authorize only a bounded temporary mask',()=>{
  assert.deepEqual([...api.validate(manifest()).keys()],[id]);
  for(const change of [{confirmations:2},{code:2001},{reason:'timeout'},{id:11111111},{hiddenUntil:new Date(Date.now()+7*86400000).toISOString()},{lastUnavailableAt:new Date().toISOString(),firstUnavailableAt:new Date().toISOString()}]){const data=manifest();Object.assign(data.entries[0],change);assert.throws(()=>api.validate(data));}

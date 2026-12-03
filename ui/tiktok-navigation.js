@@ -30,40 +30,62 @@
    if(!aborted&&autoRetried.has(frame))return false;
    clearPending();
    host.v17ClearTikTokTimers(slide);
-   if(!aborted){
+   const startup=slide.dataset.ttTimeAdvanced!=='1'&&slide.dataset.ttNativeInput!=='1';
+   function stillActive(){
+    return isCurrent(slide,frame)&&!doc.hidden&&slide.dataset.oneUserPaused!=='1';
+   }
+   function canRestart(){
+    return startup&&slide.dataset.ttTimeAdvanced!=='1'&&slide.dataset.ttNativeInput!=='1'&&host.navigator?.onLine!==false;
+   }
+   function retryPlayback(){
     autoRetried.add(frame);isolate(slide);
+    const timer=host.setTimeout(()=>{
+     clearPending();
+     if(!stillActive())return;
+     if(canRestart()){
+      const fresh=host.v17TikTokNativePlayer(slide,true,true);
+      if(fresh){autoRetried.add(fresh);host.oneTTTrace?.('nouveau lecteur après interruption',slide,fresh);return;}
+     }
+     showFailure(slide,'network');
+    },2500);
+    pending={slide,frame,timer,aborted:false,lastTime:frame._oneTTLastTime};
     host.oneTTTrace?.('relance après interruption',slide,frame,{code});
     host.v17SendTikTok(frame,'play',undefined,true);
    }
-   // The legacy abort can precede a specific error. Allow that error to take precedence.
-   const startup=slide.dataset.ttTimeAdvanced!=='1'&&slide.dataset.ttNativeInput!=='1';
-   const timer=host.setTimeout(()=>{
-    clearPending();
-    if(!isCurrent(slide,frame)||doc.hidden||slide.dataset.oneUserPaused==='1')return;
-    if(!aborted&&startup&&slide.dataset.ttTimeAdvanced!=='1'&&slide.dataset.ttNativeInput!=='1'&&host.navigator?.onLine!==false){
-     // A terminal startup error can leave the embed unable to accept play. Replace it once.
-     const fresh=host.v17TikTokNativePlayer(slide,true);
-     if(fresh){autoRetried.add(fresh);host.oneTTTrace?.('nouveau lecteur après interruption',slide,fresh);return;}
-    }
-    showFailure(slide,'network');
-   },aborted?450:2500);
-   pending={slide,frame,timer,aborted,lastTime:frame._oneTTLastTime};
+   if(aborted){
+    // Give the typed error (especially INVALID_VIDEO) precedence over the legacy abort.
+    const timer=host.setTimeout(()=>{
+     clearPending();
+     if(!stillActive())return;
+     if(canRestart()&&!autoRetried.has(frame))retryPlayback();
+     else showFailure(slide,'network');
+    },450);
+    pending={slide,frame,timer,aborted:true,lastTime:frame._oneTTLastTime};
+   }else retryPlayback();
    return true;
   }
   function isolate(slide){
    if(!slide||slide.dataset.platform!=='tiktok'||slide.getAttribute('data-active')!=='1')return;
    if(isolatedSlide!==slide)host.oneTTTrace?.('lecture isolée après erreur',slide,slide.querySelector('iframe'));
    isolatedSlide=slide;clocks=new WeakMap();
-   doc.querySelectorAll('.vslide[data-platform="tiktok"]').forEach(other=>{if(other!==slide)host.v17RestoreSlide(other);});
+   // A neighbour with a decoded, parked frame is already silent. Keep it available for the next swipe.
+   const next=parkedNext(slide);
+   doc.querySelectorAll('.vslide[data-platform="tiktok"]').forEach(other=>{if(other!==slide&&other!==next)host.v17RestoreSlide(other);});
+  }
+  function parkedNext(slide){
+   const next=host.v17NextPlayableSlide(slide,1),frame=next?.querySelector('iframe');
+   return frame?.dataset.onePreload==='1'&&frame.dataset.oneWarm==='1'&&frame.dataset.oneWarming!=='1'&&!frame.dataset.onePreloadError?next:null;
   }
   function surrounding(slide){
-   if(slide===isolatedSlide)return [];
+   if(slide&&slide===isolatedSlide){
+    const parked=parkedNext(slide);return parked?[parked]:[];
+   }
    const windowSlides=neighbors.call(this,slide);
    return isolatedSlide?windowSlides.filter(s=>s!==isolatedSlide):windowSlides;
   }
   function warm(slide,autoplayMuted=false){
    const active=doc.querySelector('.vslide[data-active="1"]');
-   if(!surrounding(active).includes(slide))return;
+   if(active===isolatedSlide||!surrounding(active).includes(slide))return;
    const next=host.v17NextPlayableSlide(active,1);
    // The decoder will open N+2 directly. A passive embed here would often be downloaded twice.
    if(!autoplayMuted&&host.ONETikTokPreload?.createNext&&slide!==next&&slide===host.v17NextPlayableSlide(next,1))return;
@@ -127,7 +149,7 @@
     if(last!==undefined&&now-last<1500)return;
     retried.set(slide,now);isolate(slide);
     // An explicit retry creates one native player, then requests playback once on ready.
-    host.v17TikTokNativePlayer(slide);
+    host.v17TikTokNativePlayer(slide,false,true);
     const frame=slide.querySelector('iframe');if(frame)frame.dataset.onePlayPending='1';
     host.oneTTTrace?.('reprise lecteur isolé',slide,frame);
    };
