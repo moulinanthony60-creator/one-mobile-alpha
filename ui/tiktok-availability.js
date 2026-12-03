@@ -46,6 +46,8 @@
   '7692705440714460449','7692741856181931296','7692893222007295264','7696328788434521374',
   '7701382172208385302','7702461073361767712','7708876580608609568',
  ]);
+ // Repeated PLAYBACK_ERROR on two networks, including a fresh embed. Recheck after one day.
+ const playbackFailures=new Map([['7659839277253102881',Date.parse('2026-12-03T07:58:10Z')]]);
  const validId=id=>typeof id==='string'&&/^\d{8,24}$/.test(id);
  function validate(data,now=Date.now()){
   const generated=Date.parse(data?.generatedAt);
@@ -77,10 +79,12 @@
   function isHidden(id){
    if(removedFromFeed.has(String(id)))return true;
    const now=Date.now(),row=hidden.get(String(id));
+   const played=Math.max(local[id]||0,shared.played.get(String(id))||0);
+   const failed=playbackFailures.get(String(id));
+   if(failed&&now>=failed&&now<failed+86400000&&played<=failed)return true;
    // Offline/missing collection, stale policy, or successful playback: show the video.
    if(!row||!healthAt||now-healthAt>300000||Date.parse(row.hiddenUntil)<=now||now-Date.parse(data.generatedAt)>86400000)return false;
    if(Date.parse(row.firstUnavailableAt)<shared.started)return false;
-   const played=Math.max(local[id]||0,shared.played.get(String(id))||0);
    return !(played&&now-played<WEEK);
   }
   function notePlayback(id){
