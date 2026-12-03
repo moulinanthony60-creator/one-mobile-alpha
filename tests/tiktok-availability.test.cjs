@@ -8,10 +8,19 @@ const id='11111111';
 function manifest(){const now=Date.now();return {version:2,withdrawalPolicy:'temporary-v1',generatedAt:new Date(now).toISOString(),entries:[{id,reason:'invalid_video',code:1001,confirmations:3,firstUnavailableAt:new Date(now-13*3600000).toISOString(),lastUnavailableAt:new Date(now-3600000).toISOString(),hiddenUntil:new Date(now+23*3600000).toISOString()}]};}
 function evidence(entries=[]){const now=Date.now();return {ok:true,version:1,policy:'temporary-v1',generatedAt:new Date(now).toISOString(),startedAt:new Date(now-2*86400000).toISOString(),entries};}
 function host(data=manifest(),health=evidence(),offline=false){const storage=new Map();return {localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},fetch:async url=>{if(offline)throw Error('offline');return {ok:true,json:async()=>url.endsWith('/health')?health:data};}};}
-test('the confirmed invalid clip stays out of the feed while the network-only failure stays eligible',()=>{
- const state=api.create(host());
+test('a reproduced playback failure expires in one day or on a newer successful observation',async t=>{
+ const failed=Date.parse('2026-12-03T07:58:10Z'),clip='7659839277253102881';
+ let now=failed-1;t.mock.method(Date,'now',()=>now);
+ const state=api.create(host());assert.equal(state.isHidden(clip),false);
+ now=failed+1;assert.equal(state.isHidden(clip),true);
  assert.equal(state.isHidden('7682075083036183840'),true);
- assert.equal(state.isHidden('7659839277253102881'),false);
+ state.notePlayback(clip);assert.equal(state.isHidden(clip),false);
+ const shared=api.create(host(manifest(),evidence([{id:clip,playedAt:new Date(now).toISOString()}])));
+ await shared.refresh();assert.equal(shared.isHidden(clip),false);
+ const old=api.create(host(manifest(),evidence([{id:clip,playedAt:new Date(failed-1).toISOString()}])));
+ await old.refresh();assert.equal(old.isHidden(clip),true);
+ now=failed+86400000;assert.equal(old.isHidden(clip),false);
+ assert.equal(old.isHidden('7682075083036183840'),true);
 });
 test('three spaced explicit errors authorize only a bounded temporary mask',()=>{
  assert.deepEqual([...api.validate(manifest()).keys()],[id]);
